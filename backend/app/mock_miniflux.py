@@ -127,6 +127,13 @@ def fixture(request, source=None):
         rows = [
             r for r in rows if r["feed"]["category"]["id"] == int(path.split("/")[3])
         ]
+    if q.get("globally_visible") == "true":
+        rows = [
+            r
+            for r in rows
+            if not r["feed"].get("hide_globally")
+            and not r["feed"]["category"].get("hide_globally")
+        ]
     rows = [
         r
         for r in rows
@@ -151,15 +158,39 @@ async def change(entry_id, field, desired):
             overrides["status"] = desired
 
 
-def preview_fixture(request):
+def preview_fixture(request, source=None):
     """An independent synthetic REST contract, unaffected by sample edits."""
     if request.method != "GET":
         return httpx.Response(405)
     path = request.url.path
+    rows = initial if source is None else source
     if path == "/v1/version":
-        return httpx.Response(200, json={"version": "0.0.0"})
+        return httpx.Response(
+            200,
+            json={
+                "version": "2.3.5",
+                "commit": "faecfa2f",
+                "build_date": "2026-11-01T03:55:08Z",
+                "go_version": "go1.27.3",
+            },
+        )
+    if path == "/v1/categories":
+        result = []
+        for cat in categories:
+            group = [r for r in rows if r["feed"]["category"]["id"] == cat["id"]]
+            hidden = bool(group and group[0]["feed"]["category"].get("hide_globally"))
+            data = {**cat, "hide_globally": hidden}
+            if request.url.params.get("counts") == "true":
+                data.update(
+                    feed_count=len({r["feed_id"] for r in group}),
+                    total_unread=sum(r["status"] == "unread" for r in group),
+                )
+            result.append(data)
+        return httpx.Response(200, json=result)
     if path == "/v1/me":
-        return httpx.Response(200, json={"id": 1, "custom_js": "PRIVATE_FIXTURE"})
+        return httpx.Response(
+            200, json={"id": 1, "username": "dev", "custom_js": "PRIVATE_FIXTURE"}
+        )
     if path == "/v1/feeds":
         feeds = {
             r["feed_id"]: {
@@ -167,13 +198,27 @@ def preview_fixture(request):
                 "category": r["feed"]["category"],
                 "password": "PRIVATE_FIXTURE",
             }
-            for r in initial
+            for r in rows
         }
         return httpx.Response(200, json=list(feeds.values()))
     if path == "/v1/feeds/counters":
         unread = {}
-        for row in initial:
+        for row in rows:
             key = str(row["feed_id"])
             unread[key] = unread.get(key, 0) + int(row["status"] == "unread")
         return httpx.Response(200, json={"unreads": unread})
-    return fixture(request, initial)
+    return fixture(request, rows)
+
+
+def verification_fixture(request):
+    """Include both kinds of hidden content without changing the web preview."""
+    rows = []
+    for item in initial:
+        category = item["feed"]["category"]
+        feed = {
+            **item["feed"],
+            "hide_globally": item["feed_id"] == 6,
+            "category": {**category, "hide_globally": category["id"] == 7},
+        }
+        rows.append({**item, "feed": feed})
+    return preview_fixture(request, rows)

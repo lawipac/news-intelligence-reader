@@ -14,6 +14,18 @@ def number(value):
     return value
 
 
+def native_counts(rows):
+    if not isinstance(rows, list):
+        raise TypeError
+    result = {}
+    for row in rows:
+        key = number(row["id"])
+        if not key or str(key) in result:
+            raise ValueError
+        result[str(key)] = number(row["total_unread"])
+    return result
+
+
 class CountService:
     def __init__(self, source):
         self.source = source
@@ -21,13 +33,14 @@ class CountService:
         self.cached = None
         self.lock = asyncio.Lock()
 
-    async def total(self, category=None, star=False):
+    async def total(self, category=None, star=False, visible=True):
         path = f"categories/{category}/entries" if category else "entries"
         data = await self.source.get(
             path,
             status="unread",
             offset=0,
             limit=1,
+            **({"globally_visible": "true"} if visible and category is None else {}),
             **({"starred": "true"} if star else {}),
         )
         total = number(data["total"])
@@ -66,30 +79,44 @@ class CountService:
             raise ValueError
         return result
 
+    async def category_counts(self, ids, refresh):
+        try:
+            totals = native_counts(await self.source.get("categories", counts="true"))
+            if set(totals) == set(ids):
+                return "native category totals", totals
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in (400, 404, 405, 422):
+                raise
+        except (TypeError, ValueError, KeyError):
+            pass
+        # Feed counters include hidden subscriptions. Compare against the unfiltered total.
+        try:
+            return "feed counters", await self.aggregate(
+                ids, await self.total(visible=False), refresh
+            )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in (404, 405):
+                raise
+        except (TypeError, ValueError, KeyError):
+            pass
+        categories = dict.fromkeys(ids)
+        for key in ids[:MAX_FALLBACK]:
+            try:
+                categories[key] = await self.total(key)
+            except (KeyError, TypeError, ValueError):
+                continue
+            except httpx.HTTPStatusError as err:
+                if err.response.status_code != 404:
+                    raise
+        return "category totals", categories
+
     async def load(self, refresh):
         unread = await self.total()
         starred = await self.total(star=True)
         if starred > unread:
             raise ValueError
         ids = [str(c.id) for c in await self.source.categories()]
-        try:
-            strategy = "feed counters"
-            categories = await self.aggregate(ids, unread, refresh)
-        except (KeyError, TypeError, ValueError, httpx.HTTPStatusError) as exc:
-            if isinstance(
-                exc, httpx.HTTPStatusError
-            ) and exc.response.status_code not in (404, 405):
-                raise
-            strategy = "category totals"
-            categories = dict.fromkeys(ids)
-            for key in ids[:MAX_FALLBACK]:
-                try:
-                    categories[key] = await self.total(key)
-                except (KeyError, TypeError, ValueError):
-                    continue
-                except httpx.HTTPStatusError as err:
-                    if err.response.status_code != 404:
-                        raise
+        strategy, categories = await self.category_counts(ids, refresh)
         return {
             "strategy": strategy,
             "unread": unread,

@@ -107,3 +107,11 @@ The preview limits concurrency to four, responses to 8 MB and API reads to 15 se
 The adapter caches categories and numeric feed mappings for five minutes, counts for 30 seconds and no article payloads. Manual refresh bypasses these caches. It checks complete feed coverage and the global unread total before aggregating. Missing or inconsistent feed counters fall back to at most 12 scoped category queries. Unknown counts are omitted visually and flagged. The selected category's unread starred total uses its own filtered query. These are candidate semantics until the installed release is checked.
 
 The browser retains the existing pane on a failed same-scope refresh and clears it when switching scope. It aborts a list load after 20 seconds and releases the UI after 25 seconds even if abort stalls. Tab resume after five minutes suggests refreshing. There is no polling or fallback to another data source.
+
+## Phase 1B.2B — offline engineering
+
+The web application remains synthetic. Its API preview prefers category total_unread fields. It uses globally_visible for global lists and global unread totals, including starred views. Explicit category scopes retain all their feeds. Category totals can exceed global visible unread totals. Feed aggregation, if needed, is checked against an unfiltered total.
+
+The [standalone verifier](MINIFLUX_API.md#phase-1b2b-verification-plan) has its own transport, endpoint and query restrictions, deadlines and request budget. It cannot be selected through the web session or preview flags. It does not use the Reader database or load a general-purpose API token. The default mode is synthetic. Explicitly authorized live runs must match the fixed HTTPS origin, release commit and development profile. The subsequent [live verification](MINIFLUX_API.md#live-verification-results) passed all 20 checks. Controlled tests confirmed explicit status and star updates in both directions. The web reader has no live write path.
+
+To roll back, stop the standalone process, clear its private runtime variables and use the prior Reader build and source together. No data migration is required.

@@ -1,5 +1,25 @@
 # News Intelligence Reader
 
+## Phase 1B.2B — Miniflux API verification · Completed
+
+**All 20 live checks passed** in 16 GET requests against Miniflux 2.3.5 (commit `faecfa2f`) on the development account. See the [live results and restoration record](docs/MINIFLUX_API.md#live-verification-results). The web reader still uses synthetic data. Phase 1B.2C requires separate approval.
+
+### Phase 1B.2B achievements
+
+- Added a standalone verifier that checks the release and account before reading articles. It restricts requests to approved GET endpoints, enforces deadlines and reports sanitized results.
+- Prioritized native unread counters and verified that global views respect hidden categories while category totals retain their own scope.
+- Verified publication ordering, pagination, read and star filters, article timestamps and state preservation during detail reads.
+
+### Phase 1B.2B completion checklist
+
+- [x] Passed 65 backend tests, 5 frontend unit tests and 5 Firefox tests.
+- [x] Passed Ruff lint and formatting, ESLint, TypeScript checks and the production build. The existing Starlette HTTPX test client deprecation warning remains.
+- [x] Passed all 20 synthetic compatibility checks.
+- [x] Verified the installed release and authenticated development account.
+- [x] Resolved all six previously inconclusive live checks with approved development data.
+- [x] Restored both test articles and category visibility, then compared all three against the original baseline.
+- [x] Recorded the live evidence and closed the milestone with owner approval.
+
 ## Phase 1B.2A — Offline Miniflux API preview · Completed
 
 The owner marked this offline milestone complete. The sample reader remains the default. The [read-only preview](docs/LOCAL.md#offline-api-preview) uses synthetic HTTP responses and requires no Miniflux credential.
@@ -20,7 +40,7 @@ The owner marked this offline milestone complete. The sample reader remains the 
 - [x] Updated the [manual preview checklist](docs/LOCAL.md#preview-acceptance), [architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md).
 - [x] Owner marked Phase 1B.2A complete.
 
-Phase 1B.2B requires separate approval. The installed Miniflux version, authentication, filter behavior, counter semantics and detail retrieval remain unverified.
+Phase 1B.2A used only mocked responses. The subsequent live results are recorded above.
 
 ## Phase 1B.1 — Interactive sample reader · Completed
 

@@ -144,6 +144,7 @@ def collection(category):
 def list_params(view, limit, offset):
     filters = {
         "unread": {"status": "unread"},
+        "read": {"status": "read"},
         "starred": {"starred": "true"},
         "all": {},
     }[view]
@@ -168,7 +169,10 @@ class ReaderSource(ABC):
         return [Category(id=row["id"], title=plain(row["title"])) for row in rows]
 
     async def entries(self, view, category, limit, offset):
-        data = await self.get(collection(category), **list_params(view, limit, offset))
+        params = list_params(view, limit, offset)
+        if self.preview and category is None:
+            params["globally_visible"] = "true"
+        data = await self.get(collection(category), **params)
         if (
             not isinstance(data["entries"], list)
             or type(data["total"]) is not int
@@ -180,7 +184,7 @@ class ReaderSource(ABC):
         )
         if any(
             (category and item.categoryId != category)
-            or (view == "unread" and item.status != "unread")
+            or (view in ("read", "unread") and item.status != view)
             or (view == "starred" and not item.starred)
             for item in items
         ):

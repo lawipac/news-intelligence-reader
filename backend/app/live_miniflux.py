@@ -1,4 +1,4 @@
-"""Read-only Miniflux contract. Only MockTransport is permitted in 1B.2A."""
+"""Read-only Miniflux contract. The web app only accepts MockTransport."""
 
 import asyncio
 import json
@@ -86,6 +86,8 @@ class ReadOnlyMiniflux(ReaderSource):
 
     async def get(self, path, **params):
         if not PATH.fullmatch(path) or params.keys() - {
+            "counts",
+            "globally_visible",
             "limit",
             "offset",
             "order",

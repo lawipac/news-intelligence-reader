@@ -1,7 +1,7 @@
 # Miniflux integration — sanitized API evidence and contract
 
 ## Provenance and status
-Owner's pasted terminal transcript from December 2026 (file name: Pasted text(20261220-141953).txt), plus conversation around the API tests. Owner reported all tests passed. The original file is **not included** because it contains sensitive configuration and a credential. No live calls were made by the handover author. The installed Miniflux version is not yet established.
+Owner's pasted terminal transcript from December 2026 (file name: Pasted text(20261220-141953).txt), plus conversation around the API tests. Owner reported all tests passed. The original file is **not included** because it contains sensitive configuration and a credential. No live calls were made by the handover author. The owner subsequently reported Miniflux 2.3.5. Phase 1B.2B confirmed the release on the development account.
 
 Base URL: `https://news.lawipac.com`. Authentication header: `X-Auth-Token` (actual value omitted). Requests use TLS. Current official reference: https://miniflux.app/docs/api.html — follow its REST reference link; match the installed release tag rather than relying on development-branch behavior. Earlier versions may use older documentation.
 
@@ -14,7 +14,7 @@ Base URL: `https://news.lawipac.com`. Authentication header: `X-Auth-Token` (act
 | GET /v1/categories/5/entries?status=unread&limit=10&order=published_at&direction=desc | Category-specific articles with nested feed/category metadata. Prior conversation summarized 490 unread Business entries at that snapshot; not a current count. |
 | GET /v1/categories/5/entries?status=unread&limit=10 (jq projection) | Article metadata/content projection successful per owner's reported tests. |
 
-Read operations tested only; write/bookmark synchronization NOT proven. No API response token retained.
+The original transcript covered reads only. The later development tests verified explicit status and star updates, as recorded below. No response token is included.
 
 | Category id | Title |
 | ---: | --- |
@@ -66,57 +66,99 @@ Categories/counts are snapshot data, not constants. Dynamic list should come fro
 ```
 A category response is an array of objects with id, title, user_id, hide_globally. Test missing/empty/HTML/entity-encoded content, future date, long excerpt and unknown optional fields. Use example.com links and placeholder values only. Add adversarial markup and secret-shaped synthetic fields to prove they are filtered.
 
-## Candidate endpoints for implementation
+## Endpoint evidence
 | Method/path | Purpose | Evidence status |
 |---|---|---|
 | GET /v1/me | Check auth, project only safe fields | Owner tested |
-| GET /v1/version | Installed version | Not tested |
+| GET /v1/version | Installed version | Confirmed 2.3.5 |
 | GET /v1/categories | Categories | Owner tested |
 | GET /v1/entries | List, total, filters, pagination | Owner tested basic query |
 | GET /v1/categories/{id}/entries | Scoped list | Owner tested |
-| GET /v1/entries/{id} | Single entry detail | Candidate; existing excerpt-loader JS uses it, explicit direct test not shown |
+| GET /v1/entries/{id} | Single entry detail | Verified with two reads and state comparison |
 | GET /v1/feeds | Feed metadata | Verify |
 | GET /v1/feeds/{id}/entries | Feed-specific list | Verify |
 | GET /v1/feeds/counters | Unread/read counters | Verify contract |
-| PUT /v1/entries | Set entry status using entry_ids array and status | Verify installed version, no live tests yet |
-| PUT /v1/entries/{id}/bookmark | Typically toggles starred state | Verify installed version, no live tests yet |
+| PUT /v1/entries | Set explicit status or starred state for selected entry IDs | Verified both directions in the approved development test |
+| PUT /v1/entries/{id}/bookmark | Toggle starred state | Not exercised. Explicit updates succeeded |
 
-List filters proposed: status (unread/read), starred=true, limit/offset, order=published_at & direction=desc; omit status for all if confirmed. Search, discovery-time ordering, future date filters and count response shape must be verified against installed release. Do not assume raw HTML can be used safely. Exclude destructive/admin endpoints, feed refresh or feed CRUD from MVP.
+Verified status, starred, combined filters, publication order, visibility and pagination as recorded below. Search and alternate ordering were outside the test.
 
-## Safe manual read-only smoke tests
-Only after owner approval, in own terminal (UCRT64/Git Bash/Linux Bash) with new dedicated key and jq. Do not run as part of automated tests. Keep xtrace off; do not share raw output. Token in curl invocation may be visible to local process inspection, so use a trusted workstation; production client reads secret securely from runtime configuration.
+## Live verification results
 
-```bash
-set +x
-MINIFLUX_URL=https://news.lawipac.com
-read -rsp 'Miniflux API key: ' MINIFLUX_TOKEN
-echo
-api() {
-  curl --fail-with-body --silent --show-error --max-time 20 \
-    -H "X-Auth-Token: $MINIFLUX_TOKEN" "$MINIFLUX_URL$1"
-}
-api '/v1/version'
-api '/v1/me' | jq '{id,theme,language,timezone}'
-api '/v1/categories' | jq 'map({id,title,hide_globally})'
-api '/v1/entries?status=unread&limit=10&offset=0&order=published_at&direction=desc' \
-  | jq '{total,entries:[.entries[]|{id,title,status,starred,language,published_at,created_at,source:.feed.title,category_id:.feed.category.id}]}'
-api '/v1/categories/5/entries?status=unread&limit=10' \
-  | jq '{total,entries:[.entries[]|{id,title,status,starred,source:.feed.title}]}'
-unset MINIFLUX_TOKEN
-unset -f api
-```
+**Phase 1B.2B completed.** The final authorized run used live HTTPS transport on the development account. It matched Miniflux 2.3.5 and commit prefix `faecfa2f`. All 20 checks passed in 16 sequential GET requests. None failed, were skipped or remained inconclusive.
 
-Do not paste profile/custom JS or complete feed response into chat, logs or Git. Review any titles/URLs before sharing. Use curl without verbose/trace, avoid token on shell history. If upstream returns 401/403, stop and check configured credentials/authorization; do not lower TLS security. Handle non-2xx, empty 204 for mutation, 429 and timeout explicitly; don't rely on jq succeeding as evidence of HTTP success.
+| Check group | Verified behavior | Result |
+|---|---|---|
+| Identity | Version and commit, authenticated account | 2/2 passed |
+| Categories | Discovery and native counters | 2/2 passed |
+| Global lists | Unfiltered unread, visible unread, all, read, starred, starred unread | 6/6 passed |
+| Presentation | Global visibility, publication ordering, pagination | 3/3 passed |
+| Category scope | Unread, starred, starred unread, count consistency | 4/4 passed |
+| Detail | Article retrieval, timestamp availability, read and star state preservation | 3/3 passed |
 
-## Write verification plan (not authorized now)
+### Controlled setup and restoration
+
+An initial identity mismatch stopped verification before article reads. A replacement key confirmed the development account. The empty account lacked article evidence. Two approved categories and two subscriptions were added and retained. With the new feeds alone, 14 checks passed and six were inconclusive.
+
+The owner separately authorized three temporary changes on that account. The following setup and restoration operations occurred outside the 16 verification GETs.
+
+| Target | Original | During verification | Final read-back |
+|---|---|---|---|
+| First article | Unread, unstarred | Read, unstarred | Unread, unstarred |
+| Second article | Unread, unstarred | Unread, starred | Unread, unstarred |
+| Other category | Globally visible | Hidden globally | Globally visible |
+
+The final identity and baseline comparison passed. Normal authentication logs and usage or modification timestamps may reflect the run. The evidence excludes personal article details, account counts and credentials. It establishes the tested API behavior on this account only. The web reader remains synthetic, and no further live operations are authorized by this record.
+
+## Phase 1B.2B verification plan
+
+The completed run targeted Miniflux 2.3.5 release, commit prefix `faecfa2f`. The test data intentionally reports this identity. A report with `transport: mock` cannot establish the installed version, account access or server behavior.
+
+The default command from backend is `python -m app.compatibility`. It uses only HTTPX MockTransport and a reserved .invalid origin. The web app has no route to start the live verifier.
+
+### Request sequence
+
+The verifier uses GET only. All paths below are relative to the configured origin. Every entry collection uses `order=published_at`, `direction=desc`, `limit=5` and `offset=0` unless noted. Global queries 6–11 add `globally_visible=true`. Category queries include hidden content in the selected category. No requests to publisher links or the content-fetch endpoint are made.
+
+| Order | Path | Additional parameters or condition |
+|---|---|---|
+| 1 | `/v1/version` | Match 2.3.5 and an 8–40 character prefix of the expected release commit |
+| 2 | `/v1/me` | Require a positive user ID and the development account named dev |
+| 3 | `/v1/categories` | Check IDs, titles and global visibility flags |
+| 4 | `/v1/categories` | `counts=true`, check feed_count and total_unread |
+| 5 | `/v1/entries` | `status=unread&limit=1`, include hidden entries to compare category totals |
+| 6 | `/v1/entries` | `status=unread` |
+| 7 | `/v1/entries` | All globally visible articles |
+| 8 | `/v1/entries` | `status=read` |
+| 9 | `/v1/entries` | `starred=true` |
+| 10 | `/v1/entries` | `starred=true&status=unread` |
+| 11 | `/v1/entries` | `offset=5` if the first All page was full |
+| 12 | `/v1/categories/{id}/entries` | `status=unread` |
+| 13 | `/v1/categories/{id}/entries` | `starred=true` |
+| 14 | `/v1/categories/{id}/entries` | `starred=true&status=unread` |
+| 15–16 | `/v1/entries/{id}` | Two reads of one unread entry, each compared with its original ID, read status and star flag |
+
+Steps 12–14 prefer a category with an observed unread starred item, otherwise one with unread entries. They are skipped without a candidate. Steps 15–16 require an observed unread item. A state difference stops verification immediately without corrective writes. Concurrent clients can change results between requests. This comparison cannot attribute a change to a particular cause.
+
+### Authorization and credentials
+
+The live command requires the exact `--live-read-only` option, explicit opt-in via `READER_VERIFY_LIVE=true`, `MINIFLUX_URL=https://news.lawipac.com`, and a dedicated development API token in the private process environment under `READER_VERIFY_API_TOKEN`. Keep `READER_READ_ONLY=true` and `READER_ALLOW_LIVE_WRITES=false`. The CLI does not load .env, the sample Reader password, a Miniflux password, or the old MINIFLUX_API_TOKEN. Do not paste secrets into commands, files tracked by Git or chat. Remove the temporary opt-in and token from the process environment after use.
+
+Use a fresh dedicated key for dev after addressing exposed credentials. A newly created account may have no subscriptions or articles. Never create sample subscriptions or modify article state to populate a compatibility report. Results apply only to the account tested.
+
+The [2.3.5 authentication middleware](https://github.com/miniflux/v2/blob/2.3.5/internal/api/middleware.go) updates login and API-key usage metadata on authenticated requests. Normal server logs may record request paths and account information. Approval must cover these incidental effects. The [entry handlers](https://github.com/miniflux/v2/blob/2.3.5/internal/api/entry_handlers.go) and [category model](https://github.com/miniflux/v2/blob/2.3.5/internal/model/category.go) informed the synthetic contract.
+
+### Evidence and limits
+
+- Up to 16 planned GETs, with a hard cap of 20, one at a time. No automatic retries or redirects. Connect timeout 5 seconds, request deadline 15 seconds, overall deadline 120 seconds, response limit 8 MB. Verified TLS is required.
+- The report prints only check names, fixed statuses, matched release identifiers, transport, request count and a safe stop reason if applicable. No profile, entry IDs, article text, raw responses, account counts or tokens are saved.
+- Exit 0 indicates all checks passed. Exit 1 indicates a failure. Exit 2 indicates partial evidence. Empty filters, missing dates, changing counts and insufficient evidence of hidden entries can be inconclusive. Optional endpoints may be unsupported. Unattempted checks are skipped.
+- Visibility needs a hidden example and a lower visible total. Category sums are compared with the unfiltered unread total. A zero count is valid. A missing count is never inferred to be zero.
+- The verifier does not exercise feed counter fallbacks on the live server. The offline Reader preview separately tests native totals, then feed aggregation, then bounded scoped queries.
+
+## Future Phase 1B.3 write verification (separate approval required)
 1. Verify installed release contract and select one owner-approved test entry. Record original status and starred state via GET.
 2. Use mock integration tests first. Typical status body to verify: `{"entry_ids":[101],"status":"read"}` for PUT /v1/entries (101 is a synthetic ID only; never target it live).
-3. Bookmark endpoint convention is a toggle; obtain current state, compare with desired state, serialize per-entry toggles, re-read after mutation. On timeout re-fetch instead of retrying blindly. No credentials in logs.
+3. For Phase 1B.3, review explicit starred-state updates through PUT /v1/entries first. The bookmark endpoint is a toggle; obtain current state, compare with desired state, serialize per-entry toggles, re-read after mutation. On timeout re-fetch instead of retrying blindly. No credentials in logs.
 4. If separately approved for live mutation, perform one change, re-read to confirm, restore original state and verify restoration even if another step fails. Avoid racing other clients; report any ambiguity rather than guessing.
 5. Do not send write requests in handover, test fixtures or default readonly mode. Confirm with owner any uncertainty about version or test entry.
-
-## Phase 1B.2A verification boundary
-
-Run the [offline report](LOCAL.md#offline-api-preview) from the backend. Its synthetic contract checks version format, profile ID, category shape, All, Unread, Starred, scoped entries, pagination, detail, timestamps and counts. It reports the synthetic version and counter strategy. No raw response, identity, credential or article text is printed. Missing test data can cause skipped checks.
-
-These results describe only the fixtures. For 1B.2B, match documentation to the installed release before relying on filters, feed counter shape, hidden categories, timestamps or detail behavior. Confirm detail reads have no side effects before issuing one. The existing manual live examples are outside the scope of the offline report. No live token or server was tested.

@@ -29,7 +29,7 @@ For frontend development, optionally run npm.cmd run dev from frontend in a seco
 
 ## Offline API preview
 
-Phase 1B.2A uses HTTPX MockTransport with a synthetic token and a reserved .invalid host. No real Miniflux URL or key is needed. The compatibility command is standalone and never loads the Reader configuration. It prints a sanitized JSON report. Version 0.0.0 is synthetic. Failed or skipped checks produce a nonzero exit.
+The API preview and default compatibility report use HTTPX MockTransport with synthetic credentials and reserved .invalid hosts. The Phase 1B.2B report emulates Miniflux 2.3.5 and includes hidden subscriptions for visibility checks. The web preview retains its original 49 sample entries. The standalone CLI never loads the Reader configuration. See the [verification plan and evidence limits](MINIFLUX_API.md#phase-1b2b-verification-plan).
 
 From the project root, with the backend environment, local password and frontend build already set up, stop the previous local Reader and run these commands in PowerShell.
 

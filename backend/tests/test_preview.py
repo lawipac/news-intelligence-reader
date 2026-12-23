@@ -6,7 +6,7 @@ from conftest import login
 
 from app import config, main, miniflux
 from app import mock_miniflux as mock
-from app.compatibility import verify
+from app.compatibility import offline_verifier, verify
 from app.live_miniflux import ReadOnlyMiniflux
 
 
@@ -65,12 +65,15 @@ def test_counts(reader):
     assert client.get("/api/counts?category=2").json() == data
     assert len(calls) == size
     assert client.get("/api/counts?refresh=true").is_success
-    assert calls.count("/v1/feeds/counters") == 2
-    assert calls.count("/v1/feeds") == 2
+    assert data["strategy"] == "native category totals"
+    assert "/v1/feeds" not in calls
+    assert "/v1/feeds/counters" not in calls
 
 
 def test_fallback_and_unknown():
     def fallback(req):
+        if req.url.path == "/v1/categories" and "counts" in req.url.params:
+            return httpx.Response(404)
         if req.url.path == "/v1/feeds/counters":
             return httpx.Response(200, json={"unreads": {"1": 999}})
         if req.url.path == "/v1/categories/1/entries":
@@ -123,12 +126,12 @@ def test_failure(client, monkeypatch, status, expected, attempts):
 
 
 def test_compatibility():
-    report = asyncio.run(verify(adapter(mock.preview_fixture)))
-    assert len(report["checks"]) == 11 and set(report["checks"].values()) == {"pass"}
+    report = asyncio.run(verify(offline_verifier()))
+    assert len(report["checks"]) == 20 and set(report["checks"].values()) == {"pass"}
     assert "PRIVATE_FIXTURE" not in str(report)
     assert "TOKEN_CANARY" not in str(report)
-    report = asyncio.run(verify(adapter(lambda req: httpx.Response(401))))
-    assert report["stopped"] and len(report["checks"]) == 1
+    report = asyncio.run(verify(offline_verifier(lambda req: httpx.Response(401))))
+    assert report["stop"] == "authentication" and report["requests"] == 1
 
 
 def test_configuration(monkeypatch):
@@ -202,10 +205,10 @@ def test_report_with_no_entries():
             return httpx.Response(200, json={"entries": [], "total": 0})
         return mock.preview_fixture(req)
 
-    report = asyncio.run(verify(adapter(empty)))
+    report = asyncio.run(verify(offline_verifier(empty)))
     assert report["checks"]["detail"] == "skipped"
     assert report["checks"]["pagination"] == "skipped"
-    assert report["counterStrategy"] == "category totals"
+    assert report["result"] == "partial"
 
 
 def test_oversized(client, monkeypatch):
