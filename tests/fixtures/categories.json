@@ -1,0 +1,30 @@
+[
+  {
+    "id": 1,
+    "title": "AI & Technology"
+  },
+  {
+    "id": 2,
+    "title": "Business"
+  },
+  {
+    "id": 3,
+    "title": "CyberSecurity"
+  },
+  {
+    "id": 4,
+    "title": "FactCheck"
+  },
+  {
+    "id": 5,
+    "title": "Fintech"
+  },
+  {
+    "id": 6,
+    "title": "Infrastructure"
+  },
+  {
+    "id": 7,
+    "title": "Sydney and Life"
+  }
+]

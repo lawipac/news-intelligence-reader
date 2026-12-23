@@ -1,0 +1,10 @@
+[project]
+name="news-reader"
+version="0.1.0"
+requires-python=">=3.12"
+dependencies=["fastapi","uvicorn","httpx","beautifulsoup4","argon2-cffi","python-dotenv"]
+[dependency-groups]
+dev=["pytest","ruff","pytest-socket"]
+[tool.pytest.ini_options]
+pythonpath=["."]
+addopts="--allow-hosts=127.0.0.1,::1 --allow-unix-socket"

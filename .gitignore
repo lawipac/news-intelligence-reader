@@ -1,0 +1,53 @@
+# Secrets and private provider configuration
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.credentials
+credentials.json
+# Runtime databases, audio, cached/private API data
+/data/
+/cache/
+/audio/
+/logs/
+/private/
+/dumps/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.log
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+# Node/build
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+*.tsbuildinfo
+# IDE/platform/local
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.local
+
+.tools/
+test-results/
+playwright-report/

@@ -1,0 +1,88 @@
+# Architecture and decision record
+
+## Current landscape (observed/reported)
+Miniflux already aggregates RSS and uses PostgreSQL. The owner previously developed a separate AI Worker using English/Chinese summaries and relevance scores with a scheduled task. Its availability and interface today are unverified. No access to its code or database is required for Phase 1.
+
+## Proposed deployment topology
+
+```text
+  Browser / future PWA
+       | HTTPS, authenticated same-origin app API
+       v
+  Existing Caddy / Traefik (only after approval)
+       |
+  New Reader service (proposed FastAPI + compiled Vue)
+       |----- Miniflux REST /v1 (existing service, authoritative)
+       |       └── Existing Miniflux PostgreSQL (unchanged)
+       |----- Local cache (optional SQLite + filesystem)
+       |----- Translation provider (Phase 3, opt-in)
+       |----- Speech synthesis provider (Phase 2, opt-in)
+       └----- AI Worker adapter (Phase 4, contract TBD)
+```
+
+Frontend never calls Miniflux or Azure directly. Backend translates upstream JSON into a minimal app DTO; serves static frontend, same-origin app APIs and authenticated audio. No direct Miniflux DB access or changes to current Miniflux, PostgreSQL, subscriptions, user configuration or AI Worker.
+
+### Proposed stack
+- Python FastAPI, HTTP client with timeout and explicit schema validation; HTML parsing library for safe text extraction. Prefer provider adapters and typed DTOs.
+- Vue 3 + TypeScript and Tailwind; native HTML audio playback for MP3. Choose dependency versions at implementation time, supported by lockfiles; document license requirements.
+- Single service container with compiled frontend, non-root process and persistent data directory; Docker Compose later in Phase 1 if owner approves. No host networking needed by default.
+- SQLite initially for local preferences, translations/audio metadata (start without DB if Phase 1 needs no persistence), local disk cache; don't add another PostgreSQL server merely for the MVP.
+- Same VPS as Miniflux, optional `reader.lawipac.com`, suggested `/opt/news-reader`: all pending. Local development independent of this.
+- Azure Neural TTS / Azure Translator proposed because owner already uses Azure TTS for Anki. Local Kokoro or Piper TTS and self-hosted translation remain alternatives; evaluate quality, Chinese support, deployment and licensing before adoption.
+
+## Suggested internal API design — not implemented
+All paths below are our own proposed app API, not Miniflux endpoints.
+
+| Method/path | Purpose |
+|---|---|
+| GET /api/health | Minimal liveness; no secrets/dependency details exposed publicly |
+| GET /api/categories | Safe category list, optional counts |
+| GET /api/entries | Validated category/filter/sort/search/page parameters; upstream projection |
+| GET /api/entries/{id} | Safe article detail |
+| PUT /api/entries/{id}/status | Explicit desired read/unread state; only when write-enabled |
+| PUT /api/entries/{id}/star | Explicit desired boolean, internally reconcile upstream toggle; only when write-enabled |
+| POST /api/entries/{id}/translation | On-demand approved provider/cache (Phase 3) |
+| POST /api/entries/{id}/audio | On-demand generation/cache, language/segment/voice selected from allow-list (Phase 2+) |
+| GET /api/audio/{opaque_id} | Authenticated cached audio response, range requests if needed (Phase 2+) |
+
+Authentication/session endpoints depend on selected auth mechanism. Never proxy arbitrary upstream paths or pass arbitrary user-supplied text/URLs into paid providers. Enforce limits on enumeration and generation. Avoid expensive work on list requests.
+
+### App DTOs (proposed)
+Category: id, title, optional unreadCount. Entry: id, feedId, categoryId, sourceTitle, title, excerpt, optional detail text, originalUrl, language, publishedAt, createdAt, status, starred, safe tags. EntryPage: total, offset/limit, items, optionally next page indicator. Encode time as ISO-8601 UTC. No feed credentials, configuration, custom JS or raw profile.
+
+Miniflux content may be plain text, entity-encoded text or lengthy HTML. Parse safely, remove scripts/styles/non-content, normalize whitespace/entities, use safe text rendering. Do not use regex stripping as the sole security boundary. For detail, plain text is sufficient in MVP; if rich HTML later, use robust allow-list sanitization and prohibit external resource loads by default.
+
+### Synchronization and paging
+Miniflux authoritative, read on demand. UI stores view state (filter/search/page/queue) locally; no full RSS replication. Offset paging can shift while new articles arrive: deduplicate IDs, avoid unbounded auto-fetch and reset on refresh. Validate installed filters and sort parameters first. One request per page; avoid per-entry upstream N+1 calls when list already includes content. A stale response cannot override a newer selection.
+Use bounded retry/backoff for transient read-only failures; honor Retry-After when available. Re-fetch status/star on ambiguous mutation outcomes; never blindly retry toggle. Read/star writes disabled by default on live environments. Prefer desired-state write semantics in our API even if upstream uses a toggle.
+
+## Phase 2/3 cache model (proposed)
+Translation row: owner/instance namespace, entry ID (reference only), source hash, source language, target language, provider/model/options/version, translated text, created timestamp, last access. Audio row: namespace, entry reference, hash of exact text sent, voice, language, provider/engine/version, synthesis options, output format, file ID/path, duration, bytes, status/timestamps. Never use article title as filesystem path.
+- Unique deterministic keys include all semantic synthesis/translation inputs; playback speed if implemented as browser playbackRate is not a synthesis key. Changed text/options create a new key. Namespace by deployment/user to avoid cross-user disclosure.
+- Cache hit first; single-flight generation, limited concurrency and text size. Atomically write temporary output then rename; never cache partial or failed results as complete. Locks must also cover quota checks if multiple workers exist.
+- Phase 2 choose synchronous bounded generation or an asynchronous job/status contract after measuring provider latency; no background service solely for initial reader.
+- Configurable size/TTL/eviction, budget limits and manual clear-cache. Do not delete playing files without safe coordination. Log counts, latency and cache hits, not contents/credentials. Use SQLite migrations, backup and restore only for new reader's data.
+- Audio queue is independent from unread list. Only successful completion of every selected segment may optionally mark read, never a failure/skip/stop.
+
+## Decision register
+| Decision | Status | Default/reason | Revisit when |
+|---|---|---|---|
+| Independent reader via REST | Confirmed | Owner chose customized independent client | Scope changes |
+| Existing services untouched | Confirmed | Explicit user requirement | Explicit separately approved change |
+| No implementation in handover | Confirmed | Explicit user requirement | New Codex implementation task |
+| Vue/FastAPI/Tailwind | Proposed | Typed responsive UI, straightforward API layer | Before scaffolding |
+| Auth | Open | Private single-owner session or existing trusted SSO; choose before implementation | Before exposing anything |
+| SQLite/local cache | Proposed | Lightweight; no new DB server | Phase 2 concurrency/storage needs |
+| Azure Speech / Translator | Proposed | Existing Azure familiarity; cloud usage opt-in | Before paid tests |
+| Docker Compose/host/domain | Proposed | Fits current self-hosting | Before production plan |
+| Timezone | Proposed | Sydney; upstream profile observed Atlantic/Stanley | Settings design |
+| Queue/read behavior | Proposed | EN→Chinese; auto-mark off | Phase 2/3 user review |
+| AI Worker interface | Open/deferred | No assumed API or schema access | Phase 4 |
+| Budget/retention/SSO/mobile | Open | No automatic cloud spend; no unsupported claims | Relevant phase |
+
+## Potential later repository layout
+backend/ (app, adapters, tests); frontend/ (src, tests); tests/fixtures/ (synthetic only); docs/; Dockerfile; compose.yaml; runtime data/ (ignored). Do not create empty implementation boilerplate in the handover.
+
+## Phase 1A approval
+
+The owner approved FastAPI, Vue 3, TypeScript and Tailwind, a local single-owner Argon2id password and eight-hour in-memory sessions, same-origin loopback access, mock-only reads, Sydney display time, 30-entry pages and 350-character excerpts. No database, writes or deployment. The earlier proposal and decision table describe the handover. See [local operation](LOCAL.md) for implemented defaults.

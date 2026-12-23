@@ -1,0 +1,221 @@
+@import "tailwindcss";
+:root {
+  color-scheme: dark;
+  background: #14181e;
+  color: #e5eaf0;
+  font: 16px/1.6 system-ui;
+  --blue: #8bbcf5;
+  --line: #343b45;
+  overflow-wrap: anywhere;
+}
+header {
+  padding: 12px 4%;
+  border-bottom: 1px solid var(--line);
+  background: #191f27;
+}
+svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.brand {
+  color: var(--blue);
+  width: 27px;
+  height: 27px;
+}
+.badge {
+  color: #b4d6ff;
+  background: #243548;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+button,
+a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 7px;
+}
+button:has(> svg:only-child) {
+  min-width: 44px;
+  justify-content: center;
+}
+button:hover,
+a:hover,
+b,
+a,
+small {
+  color: var(--blue);
+}
+button:disabled {
+  cursor: wait;
+}
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
+.shell {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  max-width: 1370px;
+  margin: auto;
+}
+nav {
+  padding: 20px;
+  border-right: 1px solid var(--line);
+  min-height: 100vh;
+}
+small {
+  display: block;
+  font-size: 12px;
+  letter-spacing: 0.15em;
+  font-weight: 700;
+}
+nav small {
+  margin: 28px 12px 10px;
+  color: #aeb8c5;
+}
+nav button {
+  width: 100%;
+  padding: 7px 12px;
+  justify-content: start !important;
+  font-size: 15px;
+}
+nav button:hover,
+[aria-pressed="true"] {
+  background: #233246;
+  color: #aed3ff;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8094af;
+  margin: 0 6px;
+}
+main {
+  padding: 40px 6%;
+  max-width: 1080px;
+  width: 100%;
+  margin: auto;
+  margin-top: 0;
+}
+h1 {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.meta {
+  font-size: 14px;
+  color: #aeb8c5;
+}
+.star {
+  fill: #e6bd75;
+  color: #e6bd75;
+  width: 15px;
+}
+article {
+  border-top: 1px solid var(--line);
+  padding: 24px 0 12px;
+}
+main > .meta {
+  margin-bottom: 24px;
+}
+h2 {
+  font-size: clamp(21px, 2vw, 24px);
+  line-height: 1.35;
+  font-weight: 600;
+  margin: 6px 0;
+}
+article p,
+dialog p {
+  color: #c3ccd8;
+}
+a {
+  width: fit-content;
+  font-size: 14px;
+  gap: 4px;
+  margin-top: 4px;
+}
+.primary {
+  background: var(--blue);
+  color: #101925;
+  justify-content: center;
+  padding: 0 20px;
+  font-weight: 600;
+}
+.primary:hover {
+  background: #b8dbff;
+}
+.login,
+dialog {
+  background: #1d242d;
+  margin: auto;
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  width: min(720px, 92vw);
+  color: inherit;
+}
+.login {
+  margin: 12vh auto;
+  max-width: 410px;
+}
+input {
+  min-width: 0;
+  background: #14181e;
+  border: 1px solid #728195;
+  border-radius: 6px;
+  padding: 10px;
+}
+dialog::backdrop {
+  background: #070c15bf;
+}
+[role="alert"] {
+  color: #ffb698;
+}
+.mobile {
+  display: none;
+}
+@media (max-width: 760px) {
+  .shell {
+    display: block;
+  }
+  nav {
+    display: none;
+    min-height: 0;
+    border-bottom: 1px solid var(--line);
+    padding-top: 0;
+  }
+  .expanded {
+    display: block;
+  }
+  .mobile {
+    display: flex;
+  }
+  .brand {
+    display: none;
+  }
+  header {
+    font-size: 14px;
+    padding: 8px;
+    gap: 4px;
+  }
+  .badge {
+    font-size: 11px;
+    padding: 4px;
+  }
+  main {
+    padding: 22px 5%;
+  }
+  h1 {
+    font-size: 27px;
+  }
+  dialog {
+    padding: 20px;
+  }
+}

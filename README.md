@@ -1,0 +1,67 @@
+# News Intelligence Reader
+
+## Phase 1A — Local read-only reader
+
+**Implemented and tested with synthetic data. Owner acceptance is pending.** See the [setup guide](docs/LOCAL.md) to run the reader.
+
+### Achievements
+
+- Added a private owner login, expiring sessions and same-origin request checks.
+- Built a responsive dark reader with dynamic categories, Unread, All articles and Starred views, manual refresh and Load more.
+- Added plain-text RSS details, validated original links, Sydney timestamps and future-date labels. Opening an article leaves its status unchanged.
+- Kept the adapter read-only and limited to 49 synthetic entries. The Reader has made no live Miniflux requests.
+
+### Verification checklist
+
+- [x] Passed 8 backend tests covering authentication, filtering, pagination, unsafe content, secret filtering and upstream failures.
+- [x] Passed 2 frontend unit tests covering duplicate entries and date labels.
+- [x] Passed 2 Firefox browser tests at 1366 px and 360 px, including keyboard focus restoration and retry after a failed refresh.
+- [x] Passed Ruff lint and formatting checks, ESLint, TypeScript checks and the production build. The backend test client emitted a non-blocking HTTPX deprecation warning.
+- [ ] Owner completes the [manual acceptance checklist](docs/LOCAL.md#manual-acceptance) and records any issues.
+- [ ] Owner accepts Phase 1A.
+
+Phase 1B requires separate approval. Live checks and article changes remain outside this milestone.
+
+## Original handover (historical)
+
+Documentation-only project starter for Codex • 23 December 2026 • Australia/Sydney
+
+## Purpose
+A private, self-hosted alternative client for Miniflux, optimized for reading technology/business RSS and eventually listening to bilingual English/Mandarin news continuously. It complements rather than replaces the current Miniflux web interface, TwinRead Pro workflow or AI Worker.
+
+**Current status:** Miniflux REST read operations were successfully exercised by the owner. No application code, infrastructure, Git repository, deployment or production changes are included in this package. Read/star mutation semantics still need instance-specific validation.
+
+## Context carried forward
+- Existing Miniflux instance: `https://news.lawipac.com`; Miniflux owns article and subscription state.
+- Owner reports existing self-hosted Miniflux/PostgreSQL and AI Worker (`/opt/news-intel/ai-worker` in prior project context). Do not depend on or change that path without confirmation.
+- Current browser interface uses editorial dark styling, larger headline/excerpt, subdued controls, source and relative publication time, with TwinRead Pro injecting Chinese.
+- Firefox did not enumerate native TTS voices in the owner's initial test. Native browser speech is not a required dependency; server-produced audio is the preferred design.
+- The API test snapshot showed 1,162 unread entries, seven categories and article metadata with content ranging from plain excerpts to HTML. Counts are historical, not current.
+- A browser-embedded API credential appeared in the test output. No credential or original response dump is included here. Rotate/revoke that credential before connecting new code; coordinate the existing custom excerpt loader to avoid disruption. See SECURITY.
+
+## Documents
+| File | What to read |
+| --- | --- |
+| [AGENTS.md](AGENTS.md) | Rules and guardrails for Codex |
+| [REQUIREMENTS](docs/REQUIREMENTS.md) | Functional scope, priorities and acceptance tests |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | Proposed topology, contracts, caching and decision log |
+| [MINIFLUX_API](docs/MINIFLUX_API.md) | Evidence, safe fixtures and verification commands |
+| [ROADMAP](docs/ROADMAP.md) | Phases and approval gates |
+| [UI_DESIGN](docs/UI_DESIGN.md) | Layout, interaction and playback behavior |
+| [SECURITY](docs/SECURITY.md) | Secret handling, authorization, safe deployment |
+| [CODEX_KICKOFF](CODEX_KICKOFF.md) | Prompt for starting the implementation |
+| [.env.example](.env.example) | Proposed configuration placeholders only |
+| [.gitignore](.gitignore) | Exclude private config, generated build and runtime data |
+
+## Suggested setup for Codex
+1. Create a new **private** Git repository (suggested: `Biukop-Intelligence/news-intelligence-reader`; not created or verified).
+2. Extract this ZIP. Copy the contents of its top-level directory into your new local checkout, including hidden files. On Windows, use Explorer or PowerShell Expand-Archive.
+3. Inspect the files before committing. Do not copy the pasted API test log or a real .env into the repository.
+4. Open that checkout in Codex, then paste the text from CODEX_KICKOFF.md. Agree on the proposed stack and Phase 1 scope before coding.
+5. Develop against synthetic fixtures first; authorize any live validation and deployment independently.
+6. Create a new dedicated API token locally only when needed and provide it via private runtime configuration, not a chat prompt.
+
+## Proposed defaults (not approved)
+Vue 3 + TypeScript, Tailwind CSS, FastAPI, SQLite for optional local metadata/cache, filesystem for audio cache, Docker Compose, same-origin deployment behind existing Caddy or Traefik, Azure Neural TTS and Azure Translator in later phases. A separate hostname such as `reader.lawipac.com` and deployment directory `/opt/news-reader` are suggestions, not established resources. No DNS or certificate work is required for Phase 1 local development.
+
+This package does not contain a Dockerfile or runnable application intentionally.
