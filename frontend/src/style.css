@@ -397,3 +397,23 @@ sup {
   color: #e5eaf0;
   font-variant-numeric: tabular-nums;
 }
+.tools .state-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: #99a9bd;
+}
+.tools .state-icon:is(:hover, :focus-visible) [role="tooltip"] {
+  display: block;
+}
+.badge.offline {
+  background: #482e25;
+  color: #ffc196;
+}
+.shortcut-help .connection-list > div {
+  grid-template-columns: minmax(85px, 1fr) 1.6fr;
+}
+.connection-list dt {
+  color: #aeb8c5;
+}

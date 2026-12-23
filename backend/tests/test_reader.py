@@ -1,31 +1,10 @@
 import httpx
 import pytest
-from fastapi.testclient import TestClient
+from conftest import login
 
 from app import main as m
 from app import miniflux as mf
-
-origin = "http://127.0.0.1:8080"
-
-
-@pytest.fixture
-def client(monkeypatch, tmp_path):
-    monkeypatch.setenv("READER_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("READER_READ_ONLY", "true")
-    m.writes.clear()
-    m.mock.state.clear()
-    m.attempts.clear()
-    m.reads.clear()
-    m.sessions.clear()
-    monkeypatch.setenv("READER_PASSWORD_HASH", m.PasswordHasher().hash("fixture"))
-    with TestClient(
-        m.app, base_url=origin, headers={"origin": origin, "x-reader": "1"}
-    ) as c:
-        yield c
-
-
-def login(c):
-    assert c.post("/api/auth/login", json={"password": "fixture"}).status_code == 200
+from app import mock_miniflux as mock
 
 
 def test_auth(client, monkeypatch):
@@ -159,7 +138,7 @@ def test_history_and_counts(editor):
             assert counts["categories"]["1"] == start["categories"]["1"] - 1
             assert counts["starredUnread"] == start["starredUnread"]
     assert counts == start
-    m.mock.state.clear()
+    mock.state.clear()
     activity = editor.get(url).json()["activity"]
     assert set(activity) == {"read", "unread", "star", "unstar"}
     assert activity["read"] <= activity["unread"]
@@ -170,7 +149,7 @@ def test_history_and_counts(editor):
 
 @pytest.mark.parametrize("after", [True, False])
 def test_ambiguous_toggle(editor, monkeypatch, after):
-    original = m.mock.change
+    original = mock.change
     calls = []
 
     async def lost(*args):
@@ -179,7 +158,7 @@ def test_ambiguous_toggle(editor, monkeypatch, after):
             await original(*args)
         raise httpx.ReadTimeout("CANARY")
 
-    monkeypatch.setattr(m.mock, "change", lost)
+    monkeypatch.setattr(mock, "change", lost)
     url = "/api/entries/1/"
     result = editor.put(url + "star", json={"starred": True})
     assert result.status_code == (200 if after else 409)
@@ -199,7 +178,7 @@ def test_timeout_releases_lock(editor, monkeypatch):
         await asyncio.sleep(2)
 
     with monkeypatch.context() as patch:
-        patch.setattr(m.mock, "change", stall)
+        patch.setattr(mock, "change", stall)
         patch.setattr(m.service, "TOTAL_SECONDS", 0.05)
         assert (
             editor.put("/api/entries/1/star", json={"starred": True}).status_code == 504
@@ -224,14 +203,14 @@ def test_concurrent_star(editor, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
     calls = []
-    change = m.mock.change
+    change = mock.change
 
     async def slow(*args):
         calls.append(args)
         await asyncio.sleep(0.05)
         await change(*args)
 
-    monkeypatch.setattr(m.mock, "change", slow)
+    monkeypatch.setattr(mock, "change", slow)
 
     def star(_):
         return editor.put("/api/entries/1/star", json={"starred": True})

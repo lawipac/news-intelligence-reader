@@ -97,3 +97,13 @@ Authenticated PUT /api/entries/{id}/status accepts a read or unread status. PUT 
 SQLite records operation ID, mock instance, owner namespace, entry ID, action and UTC time. It stores no article bodies. A history failure after verification produces a warning and preserves the confirmed state. Reads batch the latest activity by ID and action. Sample history and current state have separate lifetimes.
 
 Lock acquisition waits up to 2 seconds, each mock step up to 5 seconds, and the operation up to 15 seconds. SQLite contention waits up to 0.5 seconds. The browser blocks conflicting actions while saving, shows a spinner and a slow notice after 2 seconds, aborts at 20 seconds and has a 25-second watchdog. Expired results cannot overwrite a newer operation. An uncertain entry offers a read-only check at GET /api/entries/{id}/state. Reconnection and tab visibility changes also trigger checks for visible uncertain entries. Other articles remain usable. Pagination waits while a loaded entry has uncertain filter membership.
+
+## Phase 1B.2A — offline read-only adapter
+
+ReaderSource projects categories, pages and details into the same browser models. SampleReader supports the existing sample workflow. ReadOnlyMiniflux requires an injected HTTPX MockTransport and exposes a fixed GET allow-list. Startup rejects real mode, live writes and an editable preview. Preview reads never attach sample SQLite activity. Sample state recovery and PUT routes reject preview sessions.
+
+The preview limits concurrency to four, responses to 8 MB and API reads to 15 seconds overall. HTTPX is configured for 5-second connect and 10-second I/O limits. Mock transport does not exercise actual DNS, TLS or socket timeouts. Eligible transient errors receive one retry. Authentication failures and redirects are never retried. A 429 or a 503 with Retry-After starts a shared cooldown.
+
+The adapter caches categories and numeric feed mappings for five minutes, counts for 30 seconds and no article payloads. Manual refresh bypasses these caches. It checks complete feed coverage and the global unread total before aggregating. Missing or inconsistent feed counters fall back to at most 12 scoped category queries. Unknown counts are omitted visually and flagged. The selected category's unread starred total uses its own filtered query. These are candidate semantics until the installed release is checked.
+
+The browser retains the existing pane on a failed same-scope refresh and clears it when switching scope. It aborts a list load after 20 seconds and releases the UI after 25 seconds even if abort stalls. Tab resume after five minutes suggests refreshing. There is no polling or fallback to another data source.

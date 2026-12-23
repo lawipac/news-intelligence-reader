@@ -1,5 +1,27 @@
 # News Intelligence Reader
 
+## Phase 1B.2A — Offline Miniflux API preview · Completed
+
+The owner marked this offline milestone complete. The sample reader remains the default. The [read-only preview](docs/LOCAL.md#offline-api-preview) uses synthetic HTTP responses and requires no Miniflux credential.
+
+### Phase 1B.2A achievements
+
+- The read-only adapter allows only selected GET requests. It keeps the preview separate from interactive sample edits and SQLite activity history.
+- The compatibility command reports check results, the synthetic version and the counter strategy without exposing credentials or article content.
+- Scoped unread counts use cached feed counters with a bounded category fallback. The interface flags unavailable counts.
+- The connection dialog identifies the mock source. Read-only icons show article status, and a failed refresh preserves the current reading pane with a warning.
+
+### Phase 1B.2A completion checklist
+
+- [x] Passed 32 backend tests, including authentication failures, redirect rejection, timeout recovery and counter fallback.
+- [x] Passed 5 frontend unit tests and 5 Firefox tests covering desktop and mobile widths.
+- [x] Passed all 11 offline compatibility checks against synthetic version 0.0.0 using feed counters.
+- [x] Passed Ruff lint and formatting, ESLint, TypeScript checks and the production build. The existing Starlette HTTPX test client deprecation warning remains.
+- [x] Updated the [manual preview checklist](docs/LOCAL.md#preview-acceptance), [architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md).
+- [x] Owner marked Phase 1B.2A complete.
+
+Phase 1B.2B requires separate approval. The installed Miniflux version, authentication, filter behavior, counter semantics and detail retrieval remain unverified.
+
 ## Phase 1B.1 — Interactive sample reader · Completed
 
 The owner marked Phase 1B.1 complete. The Reader starts in read-only mode. Follow the [local setup guide](docs/LOCAL.md) to enable edits to synthetic articles.

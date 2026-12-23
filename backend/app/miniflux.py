@@ -1,11 +1,14 @@
+import asyncio
+from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from typing import Literal
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel, PositiveInt, StrictBool
 
+from . import mock_miniflux as mock
 from .mock_miniflux import fixture
 
 
@@ -26,7 +29,7 @@ class Entry(BaseModel):
     createdAt: datetime | None
     language: str | None
     status: Literal["read", "unread"]
-    starred: bool
+    starred: StrictBool
     activity: dict[str, datetime] = {}
 
 
@@ -54,6 +57,20 @@ def plain(raw):
     return " ".join(soup.get_text(" ", strip=True).split())
 
 
+def safe_query(query):
+    # Only carry familiar public article identifiers and page numbers.
+    pairs = parse_qsl(
+        query, keep_blank_values=True, strict_parsing=True, max_num_fields=3
+    )
+    return all(
+        key in {"id", "p", "page", "article_id"}
+        and value.isascii()
+        and value.isdecimal()
+        and len(value) <= 16
+        for key, value in pairs
+    )
+
+
 def link(url):
     try:
         if not isinstance(url, str) or any(
@@ -65,7 +82,8 @@ def link(url):
             p.scheme in ("http", "https")
             and p.hostname
             and p.username is None
-            and not p.query
+            and p.port != 0
+            and safe_query(p.query)
             and not p.fragment
         ):
             return url
@@ -117,3 +135,78 @@ def fetch(path, **params):
         headers={"X-Auth-Token": "synthetic"},
     ) as client:
         return client.get(path, params=params).raise_for_status().json()
+
+
+def collection(category):
+    return f"categories/{category}/entries" if category else "entries"
+
+
+def list_params(view, limit, offset):
+    filters = {
+        "unread": {"status": "unread"},
+        "starred": {"starred": "true"},
+        "all": {},
+    }[view]
+    return dict(
+        limit=limit, offset=offset, order="published_at", direction="desc", **filters
+    )
+
+
+class ReaderSource(ABC):
+    preview: bool
+
+    @abstractmethod
+    async def get(self, path, **params): ...
+
+    @abstractmethod
+    async def counts(self, category=None, refresh=False): ...
+
+    async def categories(self, refresh=False):
+        rows = await self.get("categories")
+        if not isinstance(rows, list):
+            raise TypeError
+        return [Category(id=row["id"], title=plain(row["title"])) for row in rows]
+
+    async def entries(self, view, category, limit, offset):
+        data = await self.get(collection(category), **list_params(view, limit, offset))
+        if (
+            not isinstance(data["entries"], list)
+            or type(data["total"]) is not int
+            or data["total"] < 0
+        ):
+            raise ValueError
+        items = await asyncio.to_thread(
+            lambda: [project(row) for row in data["entries"][:limit]]
+        )
+        if any(
+            (category and item.categoryId != category)
+            or (view == "unread" and item.status != "unread")
+            or (view == "starred" and not item.starred)
+            for item in items
+        ):
+            raise ValueError
+        return Page(
+            historyAvailable=True,
+            total=data["total"],
+            offset=offset,
+            limit=limit,
+            items=items,
+        )
+
+    async def entry(self, entry_id):
+        item = await asyncio.to_thread(
+            project, await self.get(f"entries/{entry_id}"), True
+        )
+        if item.id != entry_id:
+            raise ValueError
+        return item
+
+
+class SampleReader(ReaderSource):
+    preview = False
+
+    async def get(self, path, **params):
+        return await asyncio.to_thread(fetch, path, **params)
+
+    async def counts(self, category=None, refresh=False):
+        return mock.counts()

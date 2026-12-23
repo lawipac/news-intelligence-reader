@@ -47,8 +47,8 @@ export function stamp(value: string | null, now = Date.now()) {
 export type Counts = {
   unread: number;
   starredUnread: number;
-  categories: Record<number, number>;
-  starredCategories: Record<number, number>;
+  categories: Record<number, number | null>;
+  starredCategories: Record<number, number | null>;
 };
 export function matches(item: Entry, view: string) {
   return (

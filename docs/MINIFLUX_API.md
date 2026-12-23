@@ -114,3 +114,9 @@ Do not paste profile/custom JS or complete feed response into chat, logs or Git.
 3. Bookmark endpoint convention is a toggle; obtain current state, compare with desired state, serialize per-entry toggles, re-read after mutation. On timeout re-fetch instead of retrying blindly. No credentials in logs.
 4. If separately approved for live mutation, perform one change, re-read to confirm, restore original state and verify restoration even if another step fails. Avoid racing other clients; report any ambiguity rather than guessing.
 5. Do not send write requests in handover, test fixtures or default readonly mode. Confirm with owner any uncertainty about version or test entry.
+
+## Phase 1B.2A verification boundary
+
+Run the [offline report](LOCAL.md#offline-api-preview) from the backend. Its synthetic contract checks version format, profile ID, category shape, All, Unread, Starred, scoped entries, pagination, detail, timestamps and counts. It reports the synthetic version and counter strategy. No raw response, identity, credential or article text is printed. Missing test data can cause skipped checks.
+
+These results describe only the fixtures. For 1B.2B, match documentation to the installed release before relying on filters, feed counter shape, hidden categories, timestamps or detail behavior. Confirm detail reads have no side effects before issuing one. The existing manual live examples are outside the scope of the offline report. No live token or server was tested.

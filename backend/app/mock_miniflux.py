@@ -107,13 +107,13 @@ def counts():
     }
 
 
-def fixture(request):
+def fixture(request, source=None):
     path = request.url.path
     if request.method != "GET":
         return httpx.Response(405)
     if path == "/v1/categories":
         return httpx.Response(200, json=categories)
-    rows = snapshot()
+    rows = snapshot() if source is None else list(source)
     if path.startswith("/v1/entries/"):
         return (
             httpx.Response(
@@ -149,3 +149,31 @@ async def change(entry_id, field, desired):
             overrides[field] = not overrides.get(field, row[field])
         else:
             overrides["status"] = desired
+
+
+def preview_fixture(request):
+    """An independent synthetic REST contract, unaffected by sample edits."""
+    if request.method != "GET":
+        return httpx.Response(405)
+    path = request.url.path
+    if path == "/v1/version":
+        return httpx.Response(200, json={"version": "0.0.0"})
+    if path == "/v1/me":
+        return httpx.Response(200, json={"id": 1, "custom_js": "PRIVATE_FIXTURE"})
+    if path == "/v1/feeds":
+        feeds = {
+            r["feed_id"]: {
+                "id": r["feed_id"],
+                "category": r["feed"]["category"],
+                "password": "PRIVATE_FIXTURE",
+            }
+            for r in initial
+        }
+        return httpx.Response(200, json=list(feeds.values()))
+    if path == "/v1/feeds/counters":
+        unread = {}
+        for row in initial:
+            key = str(row["feed_id"])
+            unread[key] = unread.get(key, 0) + int(row["status"] == "unread")
+        return httpx.Response(200, json={"unreads": unread})
+    return fixture(request, initial)

@@ -1,4 +1,4 @@
-# Phase 1B.1 local reader
+# Local reader setup
 
 Use PowerShell at the repository root. Tested with Node 24, npm, Python 3.12 and uv on Windows. Dependency installation needs package registry access. Runtime and tests use synthetic data only. No Miniflux or provider configuration is needed.
 
@@ -16,6 +16,7 @@ uv sync --frozen --python 3.12
 # Only for first setup or an intentional password change
 uv run python password.py
 # Optional interactive sample mode in this PowerShell session
+$env:READER_READ_ONLY_PREVIEW = "false"
 $env:READER_READ_ONLY = "false"
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-access-log
 ```
@@ -26,12 +27,41 @@ Run one process on a trusted local machine. Sessions expire after eight hours or
 
 For frontend development, optionally run npm.cmd run dev from frontend in a second terminal with the backend running. Use http://127.0.0.1:5173. Rebuild for the compiled view.
 
+## Offline API preview
+
+Phase 1B.2A uses HTTPX MockTransport with a synthetic token and a reserved .invalid host. No real Miniflux URL or key is needed. The compatibility command is standalone and never loads the Reader configuration. It prints a sanitized JSON report. Version 0.0.0 is synthetic. Failed or skipped checks produce a nonzero exit.
+
+From the project root, with the backend environment, local password and frontend build already set up, stop the previous local Reader and run these commands in PowerShell.
+
+```powershell
+Set-Location backend
+.\.venv\Scripts\python.exe -m app.compatibility
+$env:READER_MOCK_MODE = "true"
+$env:READER_ALLOW_LIVE_WRITES = "false"
+$env:READER_READ_ONLY = "true"
+$env:READER_READ_ONLY_PREVIEW = "true"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-access-log
+```
+
+Open http://127.0.0.1:8080 and sign in. To return to the previous sample reader, stop with Ctrl+C, set `$env:READER_READ_ONLY_PREVIEW = "false"` and restart. There is no migration. Interactive sample history remains separate and untouched.
+
+### Preview acceptance
+
+Use this checklist for repeat manual tests. The [Phase 1B.2A completion checklist](../README.md#phase-1b2a-completion-checklist) records verified results.
+
+- [ ] Confirm the header shows “Mock API · Read only”. Open it to check the source, connection, last refresh and elapsed time. No live version is claimed.
+- [ ] Verify 40 unread articles and 10 unread stars. Select Business and check 6 unread and 1 unread star. Check All, Starred and pagination.
+- [ ] Open a headline. Confirm metadata shows synthetic publication and retrieval times, with unknown action dates unavailable. Read and star icons describe state. M and S do nothing.
+- [ ] With browser networking temporarily offline, refresh the current view. Confirm articles remain visible with a warning. Switch category and confirm the previous list disappears. Restore connectivity and retry.
+- [ ] Repeat at narrow width and verify the dialog and controls remain accessible. Sign out when done.
+
 ## Sample mode and rollback
 
 For an existing installation with the built frontend and password, stop any previous local Reader with Ctrl+C in its terminal. From the project root run the following in PowerShell.
 
 ```powershell
 Set-Location backend
+$env:READER_READ_ONLY_PREVIEW = "false"
 $env:READER_READ_ONLY = "false"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-access-log
 ```
@@ -44,7 +74,7 @@ The first confirmed change creates the activity table in ignored `data/reader.sq
 
 ## Checks
 
-From backend with the environment above, run the following. Browser installation is a one-time download. The browser suite starts its own loopback process on 8081 using an isolated synthetic login.
+From backend with the environment above, run the following. Browser installation is a one-time download. The browser suite starts isolated loopback processes on 8081 (sample edits) and 8082 (read-only API preview) using synthetic logins.
 
 ```powershell
 uv run ruff check .
@@ -84,6 +114,6 @@ This is a reusable checklist for a fresh run. See the [completed milestone](../R
 
 ## Limits
 
-The synthetic adapter runs HTTPX MockTransport against mock.invalid. Categories come from tests/fixtures/categories.json. Only the local owner password hash, sample safety flags and data directory are used. The reader currently uses Sydney time, 30 entries per page and publication order. Links with query strings, fragments or embedded login information are withheld. Text extraction caps input at 500,000 characters. No live compatibility or provider functionality is claimed.
+The synthetic adapter runs HTTPX MockTransport against mock.invalid. Categories come from tests/fixtures/categories.json. Only the local owner password hash, sample safety flags and data directory are used. The reader currently uses Sydney time, 30 entries per page and publication order. Links with fragments or embedded login information are withheld. Query strings are limited to at most three numeric id, article_id, page or p parameters. Text extraction caps input at 500,000 characters. No live compatibility or provider functionality is claimed.
 
 Dependency versions are locked in backend/uv.lock and frontend/package-lock.json. Preserve third-party license notices when distributing builds, including Lucide icon notices. No distribution or deployment is part of this phase.

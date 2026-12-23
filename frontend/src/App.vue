@@ -30,6 +30,29 @@ const views = [
   { id: "all", name: "All articles", icon: Layers },
   { id: "starred", name: "Starred", icon: Star },
 ];
+const preview = ref(false),
+  diagnostics = ref<HTMLDialogElement>();
+const lastRefresh = ref(""),
+  latency = ref<number>(),
+  connection = ref("Waiting"),
+  freshness = ref("");
+const sourceName = computed(() => (preview.value ? "Mock API" : "Sample data"));
+const badge = computed(() =>
+  connection.value === "Unavailable" ||
+  connection.value === "Authentication failed"
+    ? connection.value
+    : sourceName.value + (editable.value ? "" : " · Read only"),
+);
+let scope = "";
+function failed(reason: string) {
+  connection.value = reason.includes("authentication failed")
+    ? "Authentication failed"
+    : "Unavailable";
+}
+function refresh() {
+  diagnostics.value?.close();
+  void load(false, true);
+}
 const signed = ref(false),
   password = ref(""),
   error = ref(""),
@@ -63,6 +86,13 @@ let retry: () => void;
 function clear() {
   generation++;
   reset();
+  preview.value = false;
+  lastRefresh.value = "";
+  latency.value = undefined;
+  scope = "";
+  connection.value = "Waiting";
+  freshness.value = "";
+  diagnostics.value?.close();
   counts.value = undefined;
   editable.value = false;
   selected.value = undefined;
@@ -110,7 +140,7 @@ async function auth(action: string) {
   busy.value = true;
   error.value = "";
   try {
-    const session = await api<{ editable: boolean }>(
+    const session = await api<{ editable: boolean; source: string }>(
       "auth/" + action,
       action === "session"
         ? undefined
@@ -122,7 +152,8 @@ async function auth(action: string) {
       clear();
       return;
     }
-    editable.value = session.editable;
+    preview.value = session.source === "preview";
+    editable.value = !preview.value && session.editable;
     signed.value = true;
     await load();
   } catch (e) {
@@ -136,46 +167,106 @@ async function auth(action: string) {
   }
 }
 
-async function load(append = false) {
+async function load(append = false, force = false) {
   if (pending.value) return;
   const current = ++generation;
+  const nextScope = view.value.id + "-" + (category.value?.id ?? 0);
+  const same = scope === nextScope;
+  const start = performance.now();
   menu.value = false;
   busy.value = true;
   error.value = "";
   notice.value = "";
-  if (!append) {
+  if (!same) {
     entries.value = [];
     total.value = 0;
     hasMore.value = false;
     selected.value = undefined;
     counts.value = undefined;
+    freshness.value = "";
+    lastRefresh.value = "";
   }
+  if (connection.value === "Unavailable") connection.value = "Reconnecting";
   const query = new URLSearchParams({
     view: view.value.id,
-    offset: String(offset.value),
+    offset: String(append ? offset.value : 0),
   });
-  if (category.value) query.set("category", String(category.value.id));
+  const counterQuery = new URLSearchParams({ refresh: String(force) });
+  if (category.value) {
+    query.set("category", String(category.value.id));
+    counterQuery.set("category", String(category.value.id));
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  const watchdog = setTimeout(() => {
+    if (current !== generation) return;
+    generation++;
+    busy.value = false;
+    failed("Timeout");
+    error.value = "Request timed out. Retry to refresh.";
+    freshness.value = same ? "Showing earlier results." : "";
+    retry = () => load(append, true);
+  }, 25000);
   try {
+    const read = <T,>(path: string) =>
+      api<T>(path, undefined, "GET", controller.signal);
+    const categoryRead = append
+      ? categories.value
+      : read<Category[]>("categories?refresh=" + force);
     const [cats, page, latest] = await Promise.all([
-      append ? categories.value : api<Category[]>("categories"),
-      api<Page>("entries?" + query),
-      api<Counts>("counts"),
+      categoryRead,
+      read<Page>("entries?" + query),
+      Promise.resolve(categoryRead)
+        .then(() => read<Counts>("counts?" + counterQuery))
+        .catch((e) => {
+          if (
+            message(e).includes("authentication failed") ||
+            controller.signal.aborted
+          )
+            throw e;
+          return undefined;
+        }),
     ]);
     if (current !== generation) return;
+    const next = merge(append ? entries.value : [], page.items);
+    if (
+      (!page.items.length && page.offset < page.total) ||
+      (append &&
+        next.length === entries.value.length &&
+        page.offset < page.total)
+    )
+      throw Error("Page unavailable. Refresh the list.");
+    scope = nextScope;
     categories.value = cats;
     counts.value = latest;
-    entries.value = merge(entries.value, page.items);
+    entries.value = next;
+    if (!append) selected.value = undefined;
     total.value = page.total + entries.value.length - offset.value;
     hasMore.value = offset.value < page.total;
     if (!page.historyAvailable) notice.value = "Activity history unavailable.";
-    if (!page.items.length && hasMore.value)
-      throw Error("Page unavailable. Refresh the list.");
+    connection.value = "Connected";
+    if (!append) lastRefresh.value = new Date().toISOString();
+    freshness.value = "";
+    latency.value = Math.round(performance.now() - start);
+    if (!latest || Object.values(latest.categories).some((n) => n === null)) {
+      notice.value = "Some unread counts are unavailable.";
+      connection.value = "Partial results";
+    }
   } catch (e) {
     if (current === generation) {
-      error.value = message(e);
-      retry = () => load(append);
+      error.value = controller.signal.aborted
+        ? "Reader request timed out."
+        : message(e);
+      failed(error.value);
+      if (same && lastRefresh.value)
+        freshness.value =
+          "Showing articles from " + localTime(lastRefresh.value) + ".";
+      retry = () => load(append, !append);
     }
   } finally {
+    clearTimeout(timer);
+    clearTimeout(watchdog);
+    controller.abort();
     if (current === generation) busy.value = false;
   }
 }
@@ -196,6 +287,7 @@ async function open(item: Entry) {
   } catch (e) {
     if (current === generation) {
       error.value = message(e);
+      failed(error.value);
       retry = () => open(item);
     }
   } finally {
@@ -228,7 +320,7 @@ function key(event: KeyboardEvent) {
   const target = event.target as HTMLElement;
   if (target.closest("input,textarea,select,[contenteditable]")) return;
   const k = event.key.toLowerCase();
-  if (blocked.value || menu.value) return;
+  if (blocked.value || menu.value || diagnostics.value?.open) return;
   const modal = dialog.value?.open;
   const index = entries.value.findIndex((e) => e.id === selected.value);
   if (!modal && (k === "j" || k === "k")) {
@@ -255,6 +347,15 @@ function key(event: KeyboardEvent) {
 async function recover() {
   resume();
   if (document.hidden || blocked.value) return;
+  if (
+    preview.value &&
+    lastRefresh.value &&
+    Date.now() - Date.parse(lastRefresh.value) > 300000
+  )
+    freshness.value =
+      "Last refreshed " +
+      localTime(lastRefresh.value) +
+      ". Refresh for current results.";
   for (const entry of entries.value) {
     if (uncertain.has(entry.id)) await perform(entry, "state");
   }
@@ -285,9 +386,22 @@ onUnmounted(() => {
       <Menu />
     </button>
     <Newspaper class="brand" /><strong>News Intelligence Reader</strong>
-    <span class="badge ml-auto"
-      >Sample data{{ editable ? "" : " · Read only" }}</span
+    <button
+      v-if="signed"
+      class="badge ml-auto"
+      aria-label="Connection information"
+      aria-haspopup="dialog"
+      :disabled="blocked"
+      :class="{
+        offline:
+          connection === 'Unavailable' ||
+          connection === 'Authentication failed',
+      }"
+      @click="diagnostics?.showModal()"
     >
+      {{
+        connection === "Reconnecting" ? "Reconnecting…" : badge
+      }}</button><span v-else class="ml-auto"></span>
     <button
       v-if="signed"
       aria-label="Sign out"
@@ -409,6 +523,52 @@ onUnmounted(() => {
         </div>
       </dl>
     </dialog>
+    <dialog
+      class="shortcut-help"
+      ref="diagnostics"
+      aria-labelledby="connection-heading"
+    >
+      <div class="flex items-center justify-between">
+        <h2 id="connection-heading">Connection information</h2>
+        <button
+          aria-label="Close connection information"
+          autofocus
+          @click="diagnostics?.close()"
+        >
+          <X />
+        </button>
+      </div>
+      <p class="meta">Synthetic articles only. No live Miniflux connection.</p>
+      <dl class="connection-list">
+        <div>
+          <dt>Source</dt>
+          <dd>{{ preview ? "Miniflux API mock" : "Sample reader" }}</dd>
+        </div>
+        <div>
+          <dt>Mode</dt>
+          <dd>{{ editable ? "Sample edits" : "Read only" }}</dd>
+        </div>
+        <div>
+          <dt>Version</dt>
+          <dd>Live version unverified</dd>
+        </div>
+        <div>
+          <dt>Connection</dt>
+          <dd>{{ connection }}</dd>
+        </div>
+        <div>
+          <dt>Last refresh</dt>
+          <dd>{{ localTime(lastRefresh) }}</dd>
+        </div>
+        <div>
+          <dt>Last load</dt>
+          <dd>{{ latency === undefined ? "Unavailable" : latency + " ms" }}</dd>
+        </div>
+      </dl>
+      <button class="primary mt-4" :disabled="blocked" @click="refresh">
+        <RefreshCw />Refresh
+      </button>
+    </dialog>
     <main>
       <div class="flex items-center gap-3">
         <h1>{{ category?.title || view.name }}</h1>
@@ -417,7 +577,7 @@ onUnmounted(() => {
           aria-label="Refresh"
           title="Refresh"
           :disabled="blocked"
-          @click="load()"
+          @click="refresh"
         >
           <RefreshCw />
         </button>
@@ -437,6 +597,7 @@ onUnmounted(() => {
       <p class="feedback" role="status" v-if="slow || notice">
         {{ slow ? "Synchronizing…" : notice }}
       </p>
+      <p v-if="freshness" role="status" class="meta">{{ freshness }}</p>
       <div v-if="error" role="alert">
         {{ error }} <button :disabled="blocked" @click="retry()">Retry</button>
       </div>
@@ -518,7 +679,8 @@ onUnmounted(() => {
               {{
                 detail.activity.read
                   ? localTime(detail.activity.read)
-                  : detail.status === "read" ||
+                  : preview ||
+                      detail.status === "read" ||
                       detail.historyAvailable === false
                     ? "Unavailable"
                     : "No recorded read"

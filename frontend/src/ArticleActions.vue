@@ -82,7 +82,29 @@ const actions = ["star", "status"] as const;
           >
         </button>
       </template>
-      <Star v-else-if="item.starred" aria-label="Starred" class="star" />
+      <template v-else>
+        <span
+          class="state-icon"
+          role="img"
+          :aria-label="
+            (item.starred ? 'Starred' : 'Not starred') + ' · Read only'
+          "
+          tabindex="0"
+          ><Star :class="{ star: item.starred }" /><span role="tooltip"
+            >{{ item.starred ? "Starred" : "Not starred" }} · Read only</span
+          ></span
+        >
+        <span
+          class="state-icon"
+          role="img"
+          :aria-label="item.status + ' · Read only'"
+          tabindex="0"
+          ><MailOpen v-if="item.status === 'read'" /><Check v-else /><span
+            role="tooltip"
+            >{{ item.status === "read" ? "Read" : "Unread" }} · Read only</span
+          ></span
+        >
+      </template>
       <a
         v-if="item.originalUrl"
         :href="blocked ? undefined : item.originalUrl"

@@ -1,12 +1,13 @@
 import { defineConfig } from "@playwright/test";
+const server = (port: number, flag = "") => ({
+  command: ".venv\\Scripts\\python.exe tests/browser_server.py " + flag,
+  cwd: "../backend",
+  url: "http://127.0.0.1:" + port + "/api/health",
+  timeout: 15000,
+});
 export default defineConfig({
   testDir: "./e2e",
   workers: 1,
   use: { browserName: "firefox", baseURL: "http://127.0.0.1:8081" },
-  webServer: {
-    command: ".venv\\Scripts\\python.exe tests/browser_server.py",
-    cwd: "../backend",
-    url: "http://127.0.0.1:8081/api/health",
-    timeout: 15000,
-  },
+  webServer: [server(8081), server(8082, "--preview")],
 });

@@ -1,13 +1,15 @@
 # Roadmap and stage gates
 
-Phase 1B.1 is complete. See the [completion checklist](../README.md#phase-1b1-completion-checklist). Phase 1B.2 has not started.
+Phase 1B.2A is complete. See the [achievements and completion checklist](../README.md#phase-1b2a-completion-checklist). Phase 1B.2B has not started.
 
 | Stage | Deliverable | Gate before starting / exiting |
 |---|---|---|
 | 0: handover | This ZIP, sanitized evidence, kickoff instructions | Delivered once verified; owner creates private repo and selects Phase 1 stack. |
 | 1A: read-only vertical slice | Authenticated server proxy, dynamic categories, paginated entries, safe text extraction, responsive dark UI, test fixtures | Stack and local authentication approved. Offline tests and build passed. See [manual checks](LOCAL.md#manual-acceptance). |
 | 1B.1: interactive samples | Read/star actions, SQLite history, recovery and counts with synthetic data | Completed with owner approval. All 24 tests and the build passed using synthetic data. |
-| 1B.2: read-only compatibility | Check installed version, filters, counters and endpoint semantics | Separate live read approval, exposed credential remediation and dedicated credential required. |
+| 1B.2A: offline compatibility | Read-only mock adapter, counters, sanitized report, diagnostics and refresh recovery | Completed with owner approval. All 42 tests and 11 mocked compatibility checks passed. No live validation. |
+| 1B.2B: installed contract | Verify installed release, authentication, filters, visibility and counter semantics | Requires separate live read approval and credential review. |
+| 1B.2C: live reader | Compare the local reading experience with Miniflux | Requires separate approval after compatibility verification. |
 | 1B.3: controlled write verification | Verify read and bookmark changes and restoration | Owner approval of exact entry, operations and restoration plan required. |
 | 2: English audio | Provider abstraction, cached MP3, player and continuous queue | Confirm provider, budget, terms/data flow, secret handling; mocked tests; optional limited paid sample. |
 | 3: bilingual | Translation cache, language toggles, paired title/excerpt and independent voices | Confirm translation provider, target language and sequencing; review cache economics and failure behavior. |

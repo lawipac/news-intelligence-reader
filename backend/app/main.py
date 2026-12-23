@@ -1,3 +1,4 @@
+import asyncio
 import os
 import secrets
 import sqlite3
@@ -17,25 +18,35 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import config, history
 from . import entry_service as service
-from . import history
 from . import miniflux as mf
-from . import mock_miniflux as mock
+from .live_miniflux import offline_source
 
 root = Path(__file__).resolve().parents[2]
-load_dotenv(root / ".env", interpolate=False)
+if not os.environ.get("READER_SKIP_DOTENV"):
+    load_dotenv(root / ".env", interpolate=False)
+
+
+source = offline_source() if config.preview() else mf.SampleReader()
 
 
 def writable():
-    if (
-        os.getenv("READER_MOCK_MODE", "true").lower() != "true"
-        or os.getenv("READER_ALLOW_LIVE_WRITES", "false").lower() != "false"
-    ):
-        raise RuntimeError("Only synthetic data is supported")
-    return os.getenv("READER_READ_ONLY", "true").lower() == "false"
+    return (
+        not config.preview()
+        and not source.preview
+        and not config.flag("READER_READ_ONLY", "true")
+    )
 
 
-writable()
+def session_info():
+    return {
+        "authenticated": True,
+        "editable": writable(),
+        "source": "preview" if source.preview else "sample",
+    }
+
+
 writes = deque()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 sessions = {}
@@ -48,7 +59,12 @@ clock = time.monotonic
 @app.middleware("http")
 async def guard(request: Request, call_next):
     host = request.headers.get("host")
-    if host not in ("127.0.0.1:8080", "127.0.0.1:5173", "127.0.0.1:8081"):
+    if host not in (
+        "127.0.0.1:8080",
+        "127.0.0.1:5173",
+        "127.0.0.1:8081",
+        "127.0.0.1:8082",
+    ):
         return Response(status_code=403)
     if request.method != "GET" and (
         request.headers.get("origin") != "http://" + host
@@ -116,7 +132,7 @@ def login(data: Login, response: Response):
                 sessions.pop(old, None)
         sessions[key] = clock() + 28800
     response.set_cookie("reader", key, httponly=True, samesite="strict", max_age=28800)
-    return {"authenticated": True, "editable": writable()}
+    return session_info()
 
 
 @app.post("/api/auth/logout")
@@ -131,21 +147,24 @@ api = APIRouter(prefix="/api", dependencies=[Depends(owner)])
 
 @api.get("/auth/session")
 def session():
-    return {"authenticated": True, "editable": writable()}
+    return session_info()
 
 
-def upstream(action):
+async def upstream(action):
     throttle(reads, 120)
     try:
-        return action()
+        async with asyncio.timeout(15):
+            return await action()
     except httpx.HTTPStatusError as e:
         code = e.response.status_code
+        if code in (401, 403):
+            raise HTTPException(502, "Upstream authentication failed") from None
         if code == 404:
             raise HTTPException(404, "Article unavailable") from None
         if code == 429:
             raise HTTPException(429, "Feed busy. Try again later.") from None
         raise HTTPException(502, "Feed request failed") from None
-    except httpx.TimeoutException:
+    except (TimeoutError, httpx.TimeoutException):
         raise HTTPException(504, "Feed timed out") from None
     except (
         httpx.HTTPError,
@@ -159,58 +178,30 @@ def upstream(action):
 
 
 @api.get("/categories")
-def categories():
-    return upstream(
-        lambda: [
-            mf.Category(id=c["id"], title=mf.plain(c["title"]))
-            for c in mf.fetch("categories")
-        ]
-    )
+async def categories(refresh: bool = False):
+    return await upstream(lambda: source.categories(refresh))
 
 
 @api.get("/entries")
-def entries(
+async def entries(
     view: Literal["all", "unread", "starred"] = "unread",
     category: int | None = Query(None, gt=0),
     limit: int = Query(30, ge=1, le=100),
     offset: int = Query(0, ge=0, le=1000000),
 ):
-    def load():
-        path = f"categories/{category}/entries" if category else "entries"
-        filters = {
-            "unread": {"status": "unread"},
-            "starred": {"starred": "true"},
-            "all": {},
-        }[view]
-        data = mf.fetch(
-            path,
-            limit=limit,
-            offset=offset,
-            order="published_at",
-            direction="desc",
-            **filters,
-        )
-        if not isinstance(data["entries"], list) or data["total"] < 0:
-            raise ValueError
-        items = [mf.project(row) for row in data["entries"][:limit]]
-        available = attach_history(items)
-        return mf.Page(
-            historyAvailable=available,
-            total=data["total"],
-            offset=offset,
-            limit=limit,
-            items=items,
-        )
-
-    return upstream(load)
+    page = await upstream(lambda: source.entries(view, category, limit, offset))
+    if not source.preview:
+        page.historyAvailable = await asyncio.to_thread(attach_history, page.items)
+    return page
 
 
 @api.get("/entries/{entry_id}")
-def detail(entry_id: int):
+async def detail(entry_id: int):
     if entry_id < 1:
         raise HTTPException(422)
-    item = upstream(lambda: mf.project(mf.fetch(f"entries/{entry_id}"), True))
-    item.historyAvailable = attach_history([item])
+    item = await upstream(lambda: source.entry(entry_id))
+    if not source.preview:
+        item.historyAvailable = await asyncio.to_thread(attach_history, [item])
     return item
 
 
@@ -223,19 +214,21 @@ def attach_history(items):
 
 
 @api.get("/counts")
-def counts():
-    return upstream(mock.counts)
+async def counts(category: int | None = Query(None, gt=0), refresh: bool = False):
+    return await upstream(lambda: source.counts(category, refresh))
 
 
 @api.get("/entries/{entry_id}/state")
 async def check(entry_id: int):
+    if source.preview:
+        raise HTTPException(403, "Sample operation unavailable")
     throttle(reads, 120)
     return await service.run(entry_id)
 
 
 def require_edit():
     if not writable():
-        raise HTTPException(403, "Read-only sample mode")
+        raise HTTPException(403, "Read-only mode")
     throttle(writes, 60)
 
 
