@@ -11,11 +11,20 @@ from . import miniflux as mf
 from . import mock_miniflux as mock
 
 
-class Status(BaseModel, extra="forbid"):
+class Expected(BaseModel, extra="forbid"):
+    status: Literal["read", "unread"]
+    starred: StrictBool
+
+
+class Change(BaseModel, extra="forbid"):
+    expected: Expected | None = None
+
+
+class Status(Change):
     status: Literal["read", "unread"]
 
 
-class Star(BaseModel, extra="forbid"):
+class Star(Change):
     starred: StrictBool
 
 

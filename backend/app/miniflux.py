@@ -2,7 +2,7 @@ import asyncio
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from typing import Literal
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup, Comment, NavigableString
@@ -125,18 +125,41 @@ def plain(raw):
     return " ".join(soup.get_text(" ", strip=True).split())
 
 
-def safe_query(query):
-    # Only carry familiar public article identifiers and page numbers.
-    pairs = parse_qsl(
-        query, keep_blank_values=True, strict_parsing=True, max_num_fields=3
-    )
-    return all(
-        key in {"id", "p", "page", "article_id"}
-        and value.isascii()
-        and value.isdecimal()
-        and len(value) <= 16
-        for key, value in pairs
-    )
+TRACKING_KEYS = {
+    "at_medium",
+    "at_campaign",
+    "at_link_origin",
+    "at_link_type",
+    "at_format",
+    "at_ptr_name",
+    "at_bbc_team",
+    "at_link_id",
+    "fbclid",
+    "gclid",
+    "mc_cid",
+    "mc_eid",
+}
+
+
+def article_query(query):
+    """Drop campaign metadata and rebuild only known public identifiers."""
+    public = []
+    for key, value in parse_qsl(
+        query, keep_blank_values=True, strict_parsing=True, max_num_fields=32
+    ):
+        name = key.lower()
+        if name.startswith("utm_") or name in TRACKING_KEYS:
+            continue
+        if (
+            key not in {"id", "p", "page", "article_id"}
+            or not value.isascii()
+            or not value.isdecimal()
+            or len(value) > 16
+            or len(public) >= 3
+        ):
+            raise ValueError
+        public.append((key, value))
+    return urlencode(public)
 
 
 def link(url):
@@ -151,10 +174,10 @@ def link(url):
             and p.hostname
             and p.username is None
             and p.port != 0
-            and safe_query(p.query)
-            and not p.fragment
+            and "%" not in p.netloc
+            and p.fragment in ("", "section", "comments", "top")
         ):
-            return url
+            return p._replace(query=article_query(p.query)).geturl()
     except ValueError:
         pass
     return None

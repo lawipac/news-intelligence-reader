@@ -56,14 +56,14 @@ class Endpoint:
             raise ValueError("Invalid HTTPS origin or missing API credential")
 
 
-def live_endpoint():
+def live_endpoint(writing=False):
     if not flag("READER_ENABLE_LIVE_READS", "false"):
         return None
     if (
         flag("READER_MOCK_MODE", "true")
         or flag("READER_READ_ONLY_PREVIEW", "false")
-        or not flag("READER_READ_ONLY", "true")
-        or flag("READER_ALLOW_LIVE_WRITES", "false")
+        or flag("READER_READ_ONLY", "true") == writing
+        or flag("READER_ALLOW_LIVE_WRITES", "false") != writing
         or os.getenv("MINIFLUX_EXPECTED_USERNAME") != "dev"
         or os.getenv("MINIFLUX_URL") != "https://news.lawipac.com"
     ):

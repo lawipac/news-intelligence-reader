@@ -66,7 +66,9 @@ def samples():
                 "feed_id": j + 1,
                 "title": title,
                 "content": f"<p>{body}</p><p>From the sample archive · Issue {i + 1}. This synthetic feed ends here.</p>",
-                "url": f"https://example.com/story/{i + 1}",
+                "url": None
+                if i == 3
+                else f"https://example.com/story/{i + 1}?at_medium=RSS&at_campaign=rss",
                 "created_at": (now - timedelta(minutes=10 + i * 47)).isoformat(),
                 "published_at": (now - timedelta(minutes=18 + i * 47)).isoformat(),
                 "status": "read" if i % 5 == 4 else "unread",

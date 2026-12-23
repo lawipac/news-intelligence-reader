@@ -13,5 +13,7 @@ export default defineConfig({
     server(8081),
     server(8082, "--preview"),
     server(8083, "--development"),
+    server(8084, "--writes"),
+    server(8085, "--interactive"),
   ],
 });

@@ -156,10 +156,10 @@ The [2.3.5 authentication middleware](https://github.com/miniflux/v2/blob/2.3.5/
 - Visibility needs a hidden example and a lower visible total. Category sums are compared with the unfiltered unread total. A zero count is valid. A missing count is never inferred to be zero.
 - The verifier does not exercise feed counter fallbacks on the live server. The offline Reader preview separately tests native totals, then feed aggregation, then bounded scoped queries.
 
-## Future Phase 1B.3 write verification (separate approval required)
+## Phase 1B.3 controlled verification procedure for future approved tests
 1. Verify installed release contract and select one owner-approved test entry. Record original status and starred state via GET.
 2. Use mock integration tests first. Typical status body to verify: `{"entry_ids":[101],"status":"read"}` for PUT /v1/entries (101 is a synthetic ID only; never target it live).
-3. For Phase 1B.3, review explicit starred-state updates through PUT /v1/entries first. The bookmark endpoint is a toggle; obtain current state, compare with desired state, serialize per-entry toggles, re-read after mutation. On timeout re-fetch instead of retrying blindly. No credentials in logs.
+3. Use PUT /v1/entries with exactly one approved ID and either status or starred. Never use the bookmark toggle. Check both expected fields before changing state. Re-read after dispatch, including a lost acknowledgement. Do not replay a PUT. No credentials in logs.
 4. If separately approved for live mutation, perform one change, re-read to confirm, restore original state and verify restoration even if another step fails. Avoid racing other clients; report any ambiguity rather than guessing.
 5. Do not send write requests in handover, test fixtures or default readonly mode. Confirm with owner any uncertainty about version or test entry.
 
@@ -176,3 +176,45 @@ The [2.3.5 authentication middleware](https://github.com/miniflux/v2/blob/2.3.5/
 | Mobile and logout | The list fit a 360-pixel viewport. Signing out removed the rows. The temporary server stopped. |
 
 Missing-article recovery, expiry and account rejection were exercised with synthetic responses. A separate loopback startup check returned HTTP 200 for the homepage and health endpoint without contacting Miniflux. Personal-account access and writes remain outside this approval.
+
+## Phase 1B.3 live verification
+
+The owner authorized these runs on Miniflux 2.3.5 (build faecfa2f) using the dedicated dev account. Phase 1B.3A used only synthetic responses. The subsequent nine-GET preflight identified one visible, unread, unstarred article and checked it twice. Each write run rechecked the target and used its own baseline. All ten approved mutations across the API, browser and benchmark runs returned HTTP 204. No write was retried.
+
+### Controlled API and Firefox checks
+
+| Stage | Upstream GETs | PUTs | Evidence |
+|---|---:|---:|---|
+| 1B.3B API | 71 | 4 | Read, restore unread, star, restore unstarred. Confirmed each transition and independently verified the final state. |
+| 1B.3C Firefox | 54 | 4 | Read button, M, S and detail Unstar button. Verified locking, retained row, browser title, category counts, four isolated history events, refresh and logout. |
+
+Both runs started and finished with the same unread, unstarred state and all four baseline counts. Neither left a pending recovery journal. The following values were observed during the API run. The browser verified the global and category unread totals and global starred unread value at each step, plus all four at the boundaries.
+
+| State | Global unread | Category unread | Global starred unread | Category starred unread |
+|---|---:|---:|---:|---:|
+| Baseline | 74 | 22 | 7 | 2 |
+| Read | 73 | 21 | 7 | 2 |
+| Unread restored | 74 | 22 | 7 | 2 |
+| Starred | 74 | 22 | 8 | 3 |
+| Unstarred restored | 74 | 22 | 7 | 2 |
+
+Phase 1B.3D pinned the verified dev identity and enabled interactive mode in private local configuration. The homepage and health check returned 200. Unauthenticated article access returned 401. Activation made no article changes.
+
+## Phase 1B.3E performance benchmark
+
+Firefox used the interactive path in an isolated process with a two-write guard. The measured run made 24 GETs and two PUTs after a separate identity and baseline precheck. Both operations used a warm connection pool and cached identity. The following measurements are milliseconds.
+
+| Action | Earlier local request | Optimized local request | Click to unlock | Click to counts ready | Request reduction |
+|---|---:|---:|---:|---:|---:|
+| Star | ~2270 | 294 | 304 | 808 | 87.0% |
+| Unstar | ~2270 | 287 | 301 | 801 | 87.4% |
+
+Mean request time was 290.5 ms, about 87.2% below the two earlier screenshot observations. This is one warm pair. Cold starts, percentile latency and sustained throughput were not measured. The earlier screenshot was not a controlled comparison. The confirmation GET took 277.4 and 271.2 ms to response headers. Its cause remains undetermined. Background count timing includes the 500 ms delay.
+
+Global starred unread moved from 9 to 10 and back to 9. Final independent checks confirmed the initial unread and unstarred state, global and category unread totals of 74 and 22, and starred unread totals of 9 and 3. Both benchmark history events were verified in a temporary database, then cleaned up. Restoration does not erase authentication logs or modification timestamps.
+
+### Phase 1B.3F publisher links
+
+The read-only run made 12 GETs and zero writes. All 74 visible entries across two feeds carried BBC RSS campaign parameters. All 74 produced usable links after filtering. Firefox exercised the arrow, list O and detail O on each feed. Six intercepted tabs matched their intended destinations, with no referrer and no opener. Both sampled articles retained their state. Publisher page availability was not tested.
+
+These records cover the approved development runs only. They grant no personal-account or deployment access.

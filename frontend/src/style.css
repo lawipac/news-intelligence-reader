@@ -492,3 +492,7 @@ dialog.reading {
   top: 62px;
   z-index: 3;
 }
+
+.tools .unavailable-link[aria-disabled="true"] {
+  cursor: not-allowed;
+}

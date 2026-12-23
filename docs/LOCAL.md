@@ -150,6 +150,31 @@ This is a reusable checklist for a fresh run. See the [completed milestone](../R
 
 ## Limits
 
-The synthetic adapter runs HTTPX MockTransport against mock.invalid. Categories come from tests/fixtures/categories.json. Only the local owner password hash, sample safety flags and data directory are used. The reader currently uses Sydney time, 30 entries per page and publication order. Links with fragments or embedded login information are withheld. Query strings are limited to at most three numeric id, article_id, page or p parameters. Text extraction caps input at 500,000 characters. The sample adapter makes no live requests.
+The synthetic adapter runs HTTPX MockTransport against mock.invalid. Categories come from tests/fixtures/categories.json. Only the local owner password hash, sample safety flags and data directory are used. The reader currently uses Sydney time, 30 entries per page and publication order. The arrow and O shortcut open the publisher in a new tab without a referrer. The Reader strips recognized RSS and campaign parameters and preserves up to three numeric id, article_id, page or p parameters. Only section, comments and top fragments are retained. Embedded login information, unknown query keys, unsupported fragments and unsafe schemes disable the link. Hover or focus the disabled arrow for an explanation. Text extraction caps input at 500,000 characters. The sample adapter makes no live requests.
 
 Dependency versions are locked in backend/uv.lock and frontend/package-lock.json. Preserve third-party license notices when distributing builds, including Lucide icon notices. No distribution or deployment is part of this phase.
+
+## Phase 1B.3A offline write tests
+
+All automated tests force synthetic sources and skip the private dotenv file. From backend run the virtual environment Python with `-m pytest tests/test_writes.py`. Build the frontend before running `npm.cmd run test:e2e` in frontend. Playwright starts its own loopback processes. Port 8084 serves a synthetic account with one allowed test entry. No key or live connection is needed.
+
+### Write gates and rollback
+
+Keep READER_WRITE_MODE disabled, READER_ALLOW_LIVE_WRITES false and the test ID empty. Live reads keep their separate opt-in. Use a fresh dedicated development credential before any future authorized live verification. Never copy a key into a command, report or fixture.
+
+Both write modes require a verified development origin, build, username and pinned MINIFLUX_EXPECTED_USER_ID, explicit live reads and writes, and read-only, mock and preview flags off. Verification additionally requires READER_WRITE_TEST_ENTRY_ID and a matching process-only READER_VERIFY_WRITE_APPROVAL value of the form `dev:<numeric-account>:<entry>` supplied before dotenv loading. This interlock is not authorization. Interactive mode rejects verification options. Run only one process against a private persistent data directory. A process restart resets in-memory locks and the sequence counter. Do not restart to repeat a test.
+
+The verification sequence starts with an unread, unstarred article. Mark read, restore unread, star, then restore unstarred. Verify each state and counters before continuing. The API exercise helper is internal and never runs on startup. The browser test uses a separate approval and process. External changes can still race a read and PUT. Pause competing clients. A restored state cannot undo authentication logs or modification timestamps.
+
+If verification stops with `miniflux/pending-verification.json` under READER_DATA_DIR, keep the file and the same data directory. Write-enabled startup will refuse to continue. Stop writes, inspect the recorded account, article, baseline and step, and obtain authorization for read-only reconciliation. Never replay an ambiguous change. Restore only a confirmed test-induced difference under explicit approval. After independent confirmation of both baseline fields, archive the record privately before another authorized test. Stopping the process does not restore upstream state.
+
+To return to read-only operation, stop the server, disable writes, set read-only true, clear both verification options and restart. No upstream migration is needed. Back up local databases with the process stopped. Existing sample history stays in place.
+
+## Interactive performance checks
+
+The optimized backend and compiled frontend must run together. Restart the existing local backend after rebuilding, then reload the tab. No new configuration or database migration is required. For offline regression testing, run the frontend build, unit and Playwright suites. The isolated interactive test uses loopback port 8085 with MockTransport and a temporary history directory.
+
+- [ ] Confirm the icon stays pending through article read-back and unlocks while the count request is held open.
+- [ ] Confirm a burst of changes produces one final counter refresh. Switching scope must discard late results.
+- [ ] Confirm failed history or counter work leaves confirmed state intact and reports a warning.
+- [ ] For any separately approved live benchmark, record cold and warm timings separately, verify the approved baseline and confirm restoration. Controlled verification mode retains additional synchronous checks and does not measure the interactive path.

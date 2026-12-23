@@ -38,6 +38,27 @@ const views = [
   { id: "starred", name: "Starred", icon: Star },
 ];
 const live = ref(false);
+const writeMode = ref("");
+const targetId = ref<number>();
+function canEdit(item: Entry) {
+  return (
+    editable.value &&
+    (!live.value ||
+      (!!identity.value &&
+        (writeMode.value === "interactive" ||
+          (writeMode.value === "verification" && item.id === targetId.value))))
+  );
+}
+const modeLabel = computed(() =>
+  !editable.value
+    ? "Read only"
+    : !live.value
+      ? "Sample edits"
+      : writeMode.value === "verification"
+        ? "Test writes"
+        : "Interactive",
+);
+
 type Identity = { account: string; version: string; remaining: number };
 const identity = ref<Identity>();
 let expiry: number | undefined;
@@ -61,10 +82,16 @@ const sourceName = computed(() =>
   live.value ? "Live" : preview.value ? "Mock API" : "Sample data",
 );
 const badge = computed(() =>
-  connection.value === "Unavailable" ||
-  connection.value === "Authentication failed"
-    ? connection.value
-    : sourceName.value + (editable.value ? "" : " · Read only"),
+  pending.value
+    ? "Synchronizing…"
+    : uncertain.size
+      ? "State uncertain"
+      : connection.value === "Unavailable" ||
+          connection.value === "Authentication failed"
+        ? connection.value
+        : live.value
+          ? "Live · " + modeLabel.value
+          : sourceName.value + (editable.value ? "" : " · Read only"),
 );
 let scope = "";
 function failed(reason: string) {
@@ -91,8 +118,23 @@ const dialog = ref<HTMLDialogElement>(),
 const counts = ref<Counts>(),
   editable = ref(false),
   shortcuts = ref(true);
-const { perform, pending, notice, uncertain, slow, resume, reset } =
-  useEntryActions(api, counts, signed, editable, busy);
+const {
+  lastWrite,
+  resultLabel,
+  historyOk,
+  perform,
+  pending,
+  notice,
+  uncertain,
+  slow,
+  cancelCounts,
+  resume,
+  reset,
+} = useEntryActions(api, counts, signed, editable, busy, () => ({
+  live: live.value,
+  category: category.value?.id,
+  target: targetId.value,
+}));
 const blocked = computed(() => busy.value || !!pending.value);
 const offset = computed(
   () => entries.value.filter((item) => matches(item, view.value.id)).length,
@@ -110,6 +152,8 @@ function clear() {
   generation++;
   reset();
   live.value = false;
+  writeMode.value = "";
+  targetId.value = undefined;
   clearTimeout(expiry);
   expiresAt = 0;
   identity.value = undefined;
@@ -174,6 +218,8 @@ async function auth(action: string) {
   try {
     const session = await api<{
       editable: boolean;
+      writeMode?: string;
+      target?: number | null;
       source: string;
       remaining?: number;
     }>(
@@ -191,7 +237,9 @@ async function auth(action: string) {
     live.value = session.source === "live";
     if (live.value) expireAfter(session.remaining ?? 28800);
     preview.value = session.source === "preview";
-    editable.value = !live.value && !preview.value && session.editable;
+    writeMode.value = session.writeMode ?? "";
+    targetId.value = session.target ?? undefined;
+    editable.value = !preview.value && session.editable;
     signed.value = true;
     await load();
   } catch (e) {
@@ -228,6 +276,7 @@ function anchor() {
 }
 async function load(append = false, force = false) {
   if (pending.value) return;
+  cancelCounts();
   const current = ++generation;
   const nextScope = view.value.id + "-" + (category.value?.id ?? 0);
   const same = scope === nextScope;
@@ -323,7 +372,8 @@ async function load(append = false, force = false) {
     }
     total.value = page.total + entries.value.length - offset.value;
     hasMore.value = offset.value < page.total;
-    if (!live.value && !page.historyAvailable)
+    if (live.value && editable.value) historyOk.value = page.historyAvailable;
+    if ((!live.value || editable.value) && !page.historyAvailable)
       notice.value = "Activity history unavailable.";
     connection.value = "Connected";
     if (!append) lastRefresh.value = new Date().toISOString();
@@ -396,7 +446,7 @@ async function open(item: Entry) {
       selected.value = item.id;
       Object.assign(item, result);
       detail.value = item;
-      if (!live.value && !result.historyAvailable)
+      if ((!live.value || editable.value) && !result.historyAvailable)
         notice.value = "Activity history unavailable.";
       if (!dialog.value?.open) dialog.value?.showModal();
       dialog.value?.scrollTo(0, 0);
@@ -458,7 +508,7 @@ function key(event: KeyboardEvent) {
   if (!item || (!modal && target.closest("nav,header"))) return;
   if (k === "enter" && !modal && !target.closest("button,a")) void open(item);
   if (modal && (k === "n" || k === "p")) navigate(k === "n" ? 1 : -1);
-  if (editable.value && (k === "s" || k === "m")) {
+  if (canEdit(item) && (k === "s" || k === "m")) {
     event.preventDefault();
     void perform(item, k === "s" ? "star" : "status");
   }
@@ -479,7 +529,8 @@ async function recover() {
       localTime(lastRefresh.value) +
       ". Refresh for current results.";
   for (const entry of entries.value) {
-    if (uncertain.has(entry.id)) await perform(entry, "state");
+    if (canEdit(entry) && uncertain.has(entry.id))
+      await perform(entry, "state");
   }
 }
 onMounted(() => {
@@ -638,6 +689,9 @@ onUnmounted(() => {
       </div>
       <p class="meta">Use J or K to select an article in the list.</p>
       <p v-if="!shortcuts" class="meta">Reader shortcuts are turned off.</p>
+      <p v-if="writeMode === 'verification'" class="meta">
+        M and S apply only to the approved test article.
+      </p>
       <p v-if="!editable" class="meta">
         M and S are unavailable in read-only mode.
       </p>
@@ -665,7 +719,7 @@ onUnmounted(() => {
           <X />
         </button>
       </div>
-      <p v-if="live" class="meta">Live read-only Reader. {{ freshness }}</p>
+      <p v-if="live" class="meta">Live Reader. {{ freshness }}</p>
       <p v-else class="meta">
         Synthetic articles only. No live Miniflux connection.
       </p>
@@ -684,7 +738,7 @@ onUnmounted(() => {
         </div>
         <div>
           <dt>Mode</dt>
-          <dd>{{ editable ? "Sample edits" : "Read only" }}</dd>
+          <dd>{{ modeLabel }}</dd>
         </div>
         <div>
           <dt>Version</dt>
@@ -710,6 +764,36 @@ onUnmounted(() => {
           <dt>Last load</dt>
           <dd>{{ latency === undefined ? "Unavailable" : latency + " ms" }}</dd>
         </div>
+        <template v-if="live && editable">
+          <div>
+            <dt>Last confirmed write</dt>
+            <dd>{{ localTime(lastWrite) }}</dd>
+          </div>
+          <div>
+            <dt>Last operation</dt>
+            <dd>{{ resultLabel }}</dd>
+          </div>
+          <div>
+            <dt>Activity history</dt>
+            <dd>
+              {{
+                historyOk === undefined
+                  ? "Unchecked"
+                  : historyOk
+                    ? "Available"
+                    : "Unavailable"
+              }}
+            </dd>
+          </div>
+          <div>
+            <dt>Pending operations</dt>
+            <dd>{{ pending ? 1 : 0 }}</dd>
+          </div>
+          <div>
+            <dt>Uncertain articles</dt>
+            <dd>{{ uncertain.size }}</dd>
+          </div>
+        </template>
       </dl>
       <button class="primary mt-4" :disabled="blocked" @click="refresh">
         <RefreshCw />Refresh
@@ -763,7 +847,7 @@ onUnmounted(() => {
       >
         <ArticleActions
           :item="item"
-          :editable="editable"
+          :editable="canEdit(item)"
           :blocked="blocked"
           :pending="pending"
           :uncertain="uncertain.has(item.id)"
@@ -827,7 +911,7 @@ onUnmounted(() => {
         <small>RSS FEED CONTENT</small>
         <ArticleActions
           :item="detail"
-          :editable="editable"
+          :editable="canEdit(detail)"
           :blocked="blocked"
           :pending="pending"
           :uncertain="uncertain.has(detail.id)"

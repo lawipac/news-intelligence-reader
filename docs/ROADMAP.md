@@ -1,5 +1,7 @@
 # Roadmap and stage gates
 
+Phase 1B.3A through 1B.3F are complete. See the [completion checklist](../README.md#phase-1b3-completion-checklist) and [live results](MINIFLUX_API.md#phase-1b3-live-verification). Phase 2 requires a separate decision.
+
 Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-completion-checklist) and [live verification results](MINIFLUX_API.md#live-verification-results). Phase 1B.2C is complete. See the [Reader checklist](../README.md#phase-1b2c-completion-checklist).
 
 | Stage | Deliverable | Gate before starting / exiting |
@@ -10,7 +12,12 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 1B.2A: offline compatibility | Read-only mock adapter, counters, sanitized report, diagnostics and refresh recovery | Completed with owner approval. All 42 tests and 11 mocked compatibility checks passed. No live validation. |
 | 1B.2B: installed contract | Verify installed release, authentication, filters, visibility and counter semantics | Completed with owner approval. All 20 live checks passed and all temporary changes were restored and verified. |
 | 1B.2C: live reader | Compare the local reading experience with Miniflux | Completed with owner approval. [Live dev browser verification](MINIFLUX_API.md#phase-1b2c-reader-verification) passed. Personal access requires a later decision. |
-| 1B.3: controlled write verification | Verify read and bookmark changes and restoration | Owner approval of exact entry, operations and restoration plan required. |
+| Completed 1B.3A | Explicit state updates, recovery, history and verification tooling | Offline implementation and mock tests only. See [controls](LOCAL.md#phase-1b3a-offline-write-tests). |
+| Completed 1B.3B | Controlled API test | Passed four approved dev writes and verified restoration. |
+| Completed 1B.3C | Controlled browser test | Passed four approved Firefox changes and independently verified restoration. |
+| Completed 1B.3D | Interactive dev use | Enabled for the approved dev account only. |
+| Completed 1B.3E | Interactive performance | [Live benchmark passed](MINIFLUX_API.md#phase-1b3e-performance-benchmark). Confirmed restoration. |
+| Completed 1B.3F | Original article links and O shortcut | Mock and read-only dev checks passed on both feeds. |
 | 2: English audio | Provider abstraction, cached MP3, player and continuous queue | Confirm provider, budget, terms/data flow, secret handling; mocked tests; optional limited paid sample. |
 | 3: bilingual | Translation cache, language toggles, paired title/excerpt and independent voices | Confirm translation provider, target language and sequencing; review cache economics and failure behavior. |
 | 4: intelligence | Read-only adapter to existing AI Worker output, relevance filters and summary view | Confirm whether worker is still active, API/export contract and data ownership; no worker changes without separate approval. |

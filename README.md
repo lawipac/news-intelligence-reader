@@ -1,5 +1,27 @@
 # News Intelligence Reader
 
+## Phase 1B.3 — Interactive Reader · Completed
+
+All six stages are complete. Miniflux remains authoritative for read and starred state. Interactive access is limited to the approved development account. The repository defaults keep live writes disabled.
+
+### Achievements
+
+The Reader confirms each change before updating the article. Read and star controls, M/S shortcuts, retained rows and local activity dates work across list and detail views. The original article arrow and O shortcut open safe publisher links in a new tab.
+
+The live Firefox benchmark measured **294 ms to star and 287 ms to unstar** for one warm pair. The earlier screenshot showed about 2.27 seconds per request. See the [measurements and limitations](docs/MINIFLUX_API.md#phase-1b3e-performance-benchmark).
+
+### Phase 1B.3 completion checklist
+
+- [x] **1B.3A** Implemented explicit updates, account checks, isolated SQLite history, timeout recovery and a restricted verification sequence.
+- [x] **1B.3B** Verified four controlled API writes and independently confirmed restoration.
+- [x] **1B.3C** Verified four Firefox changes, operation locking, counters, timestamps and restoration.
+- [x] **1B.3D** Enabled interactive dev use locally and verified the account and startup checks.
+- [x] **1B.3E** Reused HTTP connections, cached identity briefly, moved history and counters off the confirmation path, refreshed affected counts and combined rapid updates. Verified live timings and restoration.
+- [x] **1B.3F** Restored safe original links for all 74 visible dev entries and tested both feeds in Firefox.
+- [x] Passed 119 backend tests, 9 frontend unit tests, 11 Firefox tests and 20 mocked compatibility checks. Ruff, ESLint, TypeScript and the production build passed.
+
+See [live verification results](docs/MINIFLUX_API.md#phase-1b3-live-verification), [local configuration and recovery](docs/LOCAL.md#write-gates-and-rollback) and [performance architecture](docs/ARCHITECTURE.md#interactive-performance).
+
 ## Phase 1B.2C — Read-only Reader · Completed
 
 ### Phase 1B.2C achievements

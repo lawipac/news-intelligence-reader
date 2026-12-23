@@ -116,6 +116,19 @@ const actions = ["star", "status"] as const;
           >Open original article in new tab (O)</span
         ></a
       >
+      <span
+        v-else
+        class="state-icon unavailable-link"
+        role="link"
+        tabindex="0"
+        aria-disabled="true"
+        aria-label="Original article unavailable. No safe publisher link was provided."
+      >
+        <ArrowUpRight /><span role="tooltip"
+          >Original article unavailable. No safe publisher link was
+          provided.</span
+        >
+      </span>
     </div>
   </div>
   <div v-if="uncertain" role="alert">

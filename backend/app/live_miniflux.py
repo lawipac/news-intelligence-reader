@@ -41,11 +41,38 @@ class ReadOnlyMiniflux(ReaderSource):
             raise TypeError("Only synthetic HTTP transport is enabled")
         self.endpoint = endpoint
         self.transport = transport
+        self._client = None
         self.slots = asyncio.Semaphore(4)
         self.cooldown = 0
         self.counters = CountService(self)
         self.category_cache = None
         self.category_lock = asyncio.Lock()
+
+    @property
+    def client(self):
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                base_url=self.endpoint.origin.rstrip("/") + "/v1/",
+                transport=self.transport,
+                trust_env=False,
+                follow_redirects=False,
+                limits=httpx.Limits(
+                    max_connections=4, max_keepalive_connections=4, keepalive_expiry=30
+                ),
+                timeout=httpx.Timeout(10, connect=5),
+                headers={"X-Auth-Token": self.endpoint.token},
+                event_hooks={"request": [self._strip_cookies]},
+            )
+        return self._client
+
+    @staticmethod
+    async def _strip_cookies(request):
+        request.headers.pop("cookie", None)
+
+    async def close(self):
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
 
     async def _request(self, path, params):
         async with self.slots:
@@ -55,18 +82,7 @@ class ReadOnlyMiniflux(ReaderSource):
                     request=httpx.Request("GET", self.endpoint.origin),
                     response=httpx.Response(429),
                 )
-            async with (
-                httpx.AsyncClient(
-                    base_url=self.endpoint.origin.rstrip("/") + "/v1/",
-                    transport=self.transport,
-                    follow_redirects=False,
-                    trust_env=False,
-                    verify=True,
-                    timeout=httpx.Timeout(10, connect=5),
-                    headers={"X-Auth-Token": self.endpoint.token},
-                ) as client,
-                client.stream("GET", path, params=params) as response,
-            ):
+            async with self.client.stream("GET", path, params=params) as response:
                 if response.status_code == 429 or (
                     response.status_code == 503 and "retry-after" in response.headers
                 ):

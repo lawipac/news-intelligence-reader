@@ -218,3 +218,38 @@ def test_oversized(client, monkeypatch):
     monkeypatch.setattr(main, "source", adapter(mock.preview_fixture))
     monkeypatch.setattr(live_miniflux, "MAX_BYTES", 12)
     assert client.get("/api/entries").status_code == 502
+
+
+@pytest.mark.parametrize(
+    ("suffix", "clean"),
+    [
+        ("?at_medium=RSS&at_campaign=rss", ""),
+        (
+            "?utm_source=feed&UTM_MEDIUM=rss&gclid=a&fbclid=b&article_id=27",
+            "?article_id=27",
+        ),
+        ("?p=22&utm_campaign=rss&page=3#section", "?p=22&page=3#section"),
+        ("?utm_source=x&access_token=secret", None),
+        ("?at_medium=RSS&%73ignature=secret", None),
+        ("?utm_medium=x#access_token=secret", None),
+        ("?utm_source=feed&unknown=value", None),
+    ],
+)
+def test_feed_links(suffix, clean):
+    base = "https://publisher.invalid/news/42"
+    assert miniflux.link(base + suffix) == (None if clean is None else base + clean)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        None,
+        "javascript:alert(1)",
+        "data:text/plain,foo",
+        "https://user:pass@publisher.invalid/story",
+        "https://user%40publisher.invalid/story",
+        "//publisher.invalid",
+    ],
+)
+def test_reject_private_links(url):
+    assert miniflux.link(url) is None

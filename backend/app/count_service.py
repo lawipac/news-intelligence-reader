@@ -32,6 +32,29 @@ class CountService:
         self.mapping = None
         self.cached = None
         self.lock = asyncio.Lock()
+        self.generation = 0
+        self.dirty = False
+        self.unread_dirty = False
+        self.star_dirty = False
+
+    def invalidate(self):
+        self.generation += 1
+        self.cached = None
+        self.dirty = True
+
+    def changed(self, before, after):
+        if before.categoryId != after.categoryId or before.feedId != after.feedId:
+            self.invalidate()
+            return
+        unread = before.status != after.status
+        star = (before.starred and before.status == "unread") != (
+            after.starred and after.status == "unread"
+        )
+        if unread or star:
+            self.generation += 1
+            self.dirty = True
+            self.unread_dirty |= unread
+            self.star_dirty |= star
 
     async def total(self, category=None, star=False, visible=True):
         path = f"categories/{category}/entries" if category else "entries"
@@ -127,15 +150,34 @@ class CountService:
 
     async def read(self, category=None, refresh=False):
         async with self.lock:
-            if refresh or not self.cached or time.monotonic() >= self.cached[0]:
-                self.cached = (time.monotonic() + 30, await self.load(refresh))
-            data = self.cached[1]
+            generation = self.generation
+            now = time.monotonic()
+            if refresh or not self.cached or now >= self.cached[0]:
+                data = await self.load(refresh)
+                expires = now + 30
+            else:
+                expires, old = self.cached
+                data = {**old, "starredCategories": old["starredCategories"].copy()}
+                if self.unread_dirty:
+                    data["unread"] = await self.total()
+                    ids = [str(c.id) for c in await self.source.categories()]
+                    data["strategy"], data["categories"] = await self.category_counts(
+                        ids, False
+                    )
+                if self.star_dirty:
+                    data["starredUnread"] = await self.total(star=True)
+                    data["starredCategories"] = {}
+                if data["starredUnread"] > data["unread"]:
+                    data = await self.load(True)
+                    expires = now + 30
+            key = str(category)
             if (
                 category
-                and str(category) in data["categories"]
-                and str(category) not in data["starredCategories"]
+                and key in data["categories"]
+                and key not in data["starredCategories"]
             ):
-                data["starredCategories"][str(category)] = await self.total(
-                    category, True
-                )
+                data["starredCategories"][key] = await self.total(category, True)
+            if generation == self.generation:
+                self.cached = (expires, data)
+                self.dirty = self.star_dirty = self.unread_dirty = False
             return {**data, "starredCategories": data["starredCategories"].copy()}

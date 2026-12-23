@@ -73,3 +73,146 @@ test("title scopes unread counts and hides zero", () => {
     "Sydney — Starred — News Intelligence Reader",
   );
 });
+
+test("live mutations send expected state and retain confirmation when counts fail", async () => {
+  const counts = ref<Counts>();
+  const entry = { id: 42, status: "unread", starred: false } as Entry;
+  const api = vi.fn().mockResolvedValue({
+    entry: { ...entry, status: "read", historyAvailable: false },
+    counts: null,
+    outcome: "Confirmed",
+    warning: "Unread counts unavailable.",
+  });
+  const actions = useEntryActions(
+    api,
+    counts,
+    ref(true),
+    ref(true),
+    ref(false),
+    () => ({ live: true, target: 42, category: 7 }),
+  );
+  await actions.perform({ ...entry, id: 12 }, "status");
+  expect(api).not.toHaveBeenCalled();
+  await actions.perform(entry, "status");
+  expect(api).toHaveBeenCalledWith(
+    "entries/42/status?category=7",
+    { status: "read", expected: { status: "unread", starred: false } },
+    "PUT",
+    expect.any(AbortSignal),
+  );
+  expect(entry.status).toBe("read");
+  expect(counts.value).toBeUndefined();
+  expect(actions.historyOk.value).toBe(false);
+  expect(actions.notice.value).toContain("unavailable");
+  expect(actions.uncertain.size).toBe(0);
+  expect(actions.lastWrite.value).toBeTruthy();
+  actions.reset();
+  expect(actions.lastWrite.value).toBe("");
+});
+test("unconfirmed changes isolate one article while another remains usable", async () => {
+  const api = vi
+    .fn()
+    .mockRejectedValueOnce(Error("Check state"))
+    .mockResolvedValueOnce({
+      entry: { id: 2, starred: true },
+      outcome: "Confirmed",
+    });
+  const actions = useEntryActions(
+    api,
+    ref(),
+    ref(true),
+    ref(true),
+    ref(false),
+    () => ({ live: true }),
+  );
+  const entry = { id: 1, status: "unread", starred: false } as Entry;
+  await actions.perform(entry, "star");
+  expect(entry.starred).toBe(false);
+  await actions.perform(entry, "star");
+  const other = { ...entry, id: 2 };
+  await actions.perform(other, "star");
+  expect(other.starred).toBe(true);
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(actions.uncertain.has(1)).toBe(true);
+});
+
+test("batch counts after confirmation and ignore a superseded response", async () => {
+  vi.useFakeTimers();
+  let finish!: (value: unknown) => void;
+  const first = new Promise((resolve) => (finish = resolve));
+  const counts = ref<Counts>();
+  const item = {
+    id: 1,
+    starred: false,
+    status: "unread",
+    activity: {},
+  } as Entry;
+  let reads = 0;
+  const api = vi.fn(async (path: string) => {
+    if (path.endsWith("activity")) return { saved: true };
+    if (path.startsWith("counts"))
+      return ++reads === 1 ? first : { unread: 12, categories: {} };
+    return {
+      entry: { ...item, starred: !item.starred },
+      background: true,
+      refreshCounts: true,
+      outcome: "Confirmed",
+    };
+  });
+  const a = useEntryActions(
+    api as Parameters<typeof useEntryActions>[0],
+    counts,
+    ref(true),
+    ref(true),
+    ref(false),
+    () => ({ live: true }),
+  );
+  await a.perform(item, "star");
+  expect(item.starred).toBe(true);
+  expect(a.pending.value).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(400);
+  await a.perform(item, "star");
+  await vi.advanceTimersByTimeAsync(499);
+  expect(reads).toBe(0);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(reads).toBe(1);
+  await a.perform(item, "star");
+  await vi.advanceTimersByTimeAsync(500);
+  expect(counts.value?.unread).toBe(12);
+  finish({ unread: 99, categories: {} });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(counts.value?.unread).toBe(12);
+  await a.perform(item, "star");
+  a.reset();
+  await vi.advanceTimersByTimeAsync(501);
+  expect(reads).toBe(2);
+});
+
+test("failed background counts leave confirmed state usable", async () => {
+  vi.useFakeTimers();
+  const item = { id: 1, starred: true, status: "unread" } as Entry;
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce({
+      entry: { ...item, starred: false },
+      background: true,
+      refreshCounts: true,
+      outcome: "Confirmed",
+    })
+    .mockResolvedValueOnce({ saved: true })
+    .mockRejectedValueOnce(Error("offline"));
+  const a = useEntryActions(
+    api,
+    ref(),
+    ref(true),
+    ref(true),
+    ref(false),
+    () => ({ live: true }),
+  );
+  await a.perform(item, "star");
+  await vi.advanceTimersByTimeAsync(501);
+  expect(a.notice.value).toContain("counts unavailable");
+  expect(a.uncertain.size).toBe(0);
+  expect(item.starred).toBe(false);
+  expect(api.mock.calls.filter((c) => c[2] === "PUT")).toHaveLength(1);
+});

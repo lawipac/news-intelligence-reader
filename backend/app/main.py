@@ -4,6 +4,7 @@ import secrets
 import sqlite3
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
 from typing import Literal
@@ -18,17 +19,20 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, history
+from . import config, history, write_policy
 from . import entry_service as service
 from . import miniflux as mf
 from .live_miniflux import DevelopmentReader, IdentityError, offline_source
+from .miniflux_writer import Writer
 
 root = Path(__file__).resolve().parents[2]
+approval = os.getenv("READER_VERIFY_WRITE_APPROVAL")
 if not os.environ.get("READER_SKIP_DOTENV"):
     load_dotenv(root / ".env", interpolate=False)
 
 
-endpoint = config.live_endpoint()
+policy = write_policy.configured(approval)
+endpoint = config.live_endpoint(policy is not None)
 source = (
     DevelopmentReader(endpoint, None)
     if endpoint
@@ -38,7 +42,12 @@ source = (
 )
 
 
+writer = Writer(source, policy) if policy else None
+
+
 def writable():
+    if writer:
+        return writer.reader is source
     return (
         not source.preview
         and not config.preview()
@@ -50,6 +59,11 @@ def session_info():
     return {
         "authenticated": True,
         "editable": writable(),
+        **(
+            {"writeMode": writer.policy.mode, "target": writer.policy.target}
+            if writer
+            else {}
+        ),
         "source": "live"
         if isinstance(source, DevelopmentReader)
         else "preview"
@@ -59,7 +73,20 @@ def session_info():
 
 
 writes = deque()
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    try:
+        yield
+    finally:
+        if writer:
+            await writer.drain()
+        if source.preview:
+            await source.close()
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 sessions = {}
 verified = set()
 attempts = deque()
@@ -77,6 +104,11 @@ async def guard(request: Request, call_next):
         "127.0.0.1:8081",
         "127.0.0.1:8082",
         "127.0.0.1:8083",
+        *(
+            ("127.0.0.1:8084", "127.0.0.1:8085")
+            if writer and writer.reader.transport is not None
+            else ()
+        ),
     ):
         return Response(status_code=403)
     if request.method != "GET" and (
@@ -174,7 +206,9 @@ def invalidate(reason):
         sessions.clear()
         verified.clear()
         source.category_cache = None
-        source.counters.cached = None
+        if writer:
+            writer.identity_until = 0
+        source.counters.invalidate()
         source.counters.mapping = None
     raise HTTPException(401, reason)
 
@@ -185,7 +219,7 @@ async def connection(request: Request):
         raise HTTPException(404)
     key = owner(request)
     verified.discard(key)
-    info = await upstream(source.identify)
+    info = await upstream(writer.identify if writer else source.identify)
     owner(request)
     verified.add(key)
     return {**info, "remaining": max(0, int(sessions.get(key, 0) - clock()))}
@@ -252,7 +286,9 @@ async def entries(
         request, lambda: source.entries(view, category, limit, offset)
     )
     if isinstance(source, DevelopmentReader):
-        page.historyAvailable = False
+        page.historyAvailable = bool(writer) and await asyncio.to_thread(
+            attach_history, page.items
+        )
     elif not source.preview:
         page.historyAvailable = await asyncio.to_thread(attach_history, page.items)
     return page
@@ -264,7 +300,9 @@ async def detail(request: Request, entry_id: int):
         raise HTTPException(422)
     item = await protected(request, lambda: source.entry(entry_id))
     if isinstance(source, DevelopmentReader):
-        item.historyAvailable = False
+        item.historyAvailable = bool(writer) and await asyncio.to_thread(
+            attach_history, [item]
+        )
     elif not source.preview:
         item.historyAvailable = await asyncio.to_thread(attach_history, [item])
     return item
@@ -272,7 +310,10 @@ async def detail(request: Request, entry_id: int):
 
 def attach_history(items):
     try:
-        history.attach(items)
+        if writer:
+            history.attach(items, writer.policy.scope)
+        else:
+            history.attach(items)
         return True
     except (sqlite3.Error, OSError, ValueError):
         return False
@@ -285,12 +326,42 @@ async def counts(
     return await protected(request, lambda: source.counts(category, refresh))
 
 
+@api.get("/entries/{entry_id}/activity")
+async def activity(request: Request, entry_id: int):
+    if not writer:
+        raise HTTPException(403, "Activity unavailable")
+    writer.policy.require(entry_id)
+    return {"saved": await protected(request, lambda: writer.saved(entry_id))}
+
+
 @api.get("/entries/{entry_id}/state")
-async def check(entry_id: int):
+async def check(
+    request: Request, entry_id: int, category: int | None = Query(None, gt=0)
+):
+    if writer:
+        return await change(request, entry_id, category)
     if source.preview:
         raise HTTPException(403, "Sample operation unavailable")
     throttle(reads, 120)
     return await service.run(entry_id)
+
+
+async def change(request, entry_id, category, field=None, value=None, expected=None):
+    def authorize():
+        if owner(request) not in verified:
+            raise HTTPException(403, "Verify connection first")
+
+    async def operation():
+        try:
+            return await writer.run(
+                entry_id, authorize, field, value, expected, category
+            )
+        except OSError:
+            raise HTTPException(
+                409, "Check recovery record before continuing."
+            ) from None
+
+    return await protected(request, operation)
 
 
 def require_edit():
@@ -300,12 +371,30 @@ def require_edit():
 
 
 @api.put("/entries/{entry_id}/status", dependencies=[Depends(require_edit)])
-async def status(entry_id: int, data: service.Status):
+async def status(
+    request: Request,
+    entry_id: int,
+    data: service.Status,
+    category: int | None = Query(None, gt=0),
+):
+    if writer:
+        return await change(
+            request, entry_id, category, "status", data.status, data.expected
+        )
     return await service.run(entry_id, "status", data.status)
 
 
 @api.put("/entries/{entry_id}/star", dependencies=[Depends(require_edit)])
-async def star(entry_id: int, data: service.Star):
+async def star(
+    request: Request,
+    entry_id: int,
+    data: service.Star,
+    category: int | None = Query(None, gt=0),
+):
+    if writer:
+        return await change(
+            request, entry_id, category, "starred", data.starred, data.expected
+        )
     return await service.run(entry_id, "starred", data.starred)
 
 

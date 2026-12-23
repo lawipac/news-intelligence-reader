@@ -1,4 +1,4 @@
-"""Only verified, local sample actions. No feed content or credentials."""
+"""Only verified Reader actions. No feed content or credentials."""
 
 import os
 import sqlite3
@@ -16,8 +16,24 @@ def database():
     )
 
 
-def record(entry_id, action):
-    path = database()
+def scoped(scope):
+    if scope is None:
+        return database(), "mock", "owner"
+    mode, account = scope
+    return (
+        database().parent
+        / "miniflux"
+        / "news.lawipac.com"
+        / str(account)
+        / mode
+        / "activity.sqlite3",
+        "news.lawipac.com",
+        str(account),
+    )
+
+
+def record(entry_id, action, scope=None, occurred_at=None):
+    path, instance, account = scoped(scope)
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path, timeout=0.5)) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS activity (
@@ -25,13 +41,20 @@ def record(entry_id, action):
             account_id TEXT NOT NULL, entry_id INTEGER NOT NULL,
             action TEXT NOT NULL, occurred_at TEXT NOT NULL)""")
         db.execute(
-            "INSERT INTO activity VALUES (?, 'mock', 'owner', ?, ?, ?)",
-            (uuid4().hex, entry_id, action, datetime.now(UTC).isoformat()),
+            "INSERT INTO activity VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                uuid4().hex,
+                instance,
+                account,
+                entry_id,
+                action,
+                (occurred_at or datetime.now(UTC)).isoformat(),
+            ),
         )
 
 
-def attach(items):
-    path = database()
+def attach(items, scope=None):
+    path, instance, account = scoped(scope)
     if not path.exists() or not items:
         return
     index = {item.id: item for item in items}
@@ -39,9 +62,9 @@ def attach(items):
     with closing(sqlite3.connect(path, timeout=0.5)) as db:
         rows = db.execute(
             f"""SELECT entry_id, action, max(occurred_at) FROM activity
-            WHERE instance_id='mock' AND account_id='owner' AND entry_id IN ({placeholders})
+            WHERE instance_id=? AND account_id=? AND entry_id IN ({placeholders})
             GROUP BY entry_id,action""",
-            tuple(index),
+            (instance, account, *index),
         )
         for entry_id, action, stamp in rows:
             index[entry_id].activity[action] = datetime.fromisoformat(stamp)

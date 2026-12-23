@@ -40,7 +40,7 @@ All paths below are our own proposed app API, not Miniflux endpoints.
 | GET /api/entries | Validated category/filter/sort/search/page parameters; upstream projection |
 | GET /api/entries/{id} | Safe article detail |
 | PUT /api/entries/{id}/status | Explicit desired read/unread state; only when write-enabled |
-| PUT /api/entries/{id}/star | Explicit desired boolean, internally reconcile upstream toggle; only when write-enabled |
+| PUT /api/entries/{id}/star | Explicit desired boolean, confirmed by upstream read-back; only when write-enabled |
 | POST /api/entries/{id}/translation | On-demand approved provider/cache (Phase 3) |
 | POST /api/entries/{id}/audio | On-demand generation/cache, language/segment/voice selected from allow-list (Phase 2+) |
 | GET /api/audio/{opaque_id} | Authenticated cached audio response, range requests if needed (Phase 2+) |
@@ -115,3 +115,23 @@ The default web application remains synthetic. The API preview and gated develop
 The [standalone verifier](MINIFLUX_API.md#phase-1b2b-verification-plan) has its own transport, endpoint and query restrictions, deadlines and request budget. It cannot be selected through the web session or preview flags. It does not use the Reader database or load a general-purpose API token. The default mode is synthetic. Explicitly authorized live runs must match the fixed HTTPS origin, release commit and development profile. The subsequent [live verification](MINIFLUX_API.md#live-verification-results) passed all 20 checks. Controlled tests confirmed explicit status and star updates in both directions. The web reader has no live write path.
 
 To roll back, stop the standalone process, clear its private runtime variables and use the prior Reader build and source together. No data migration is required.
+
+## Phase 1B.3A write boundary
+
+The Reader keeps the GET-only development adapter separate from the explicit writer. Local PUTs include the expected status and starred flag alongside one desired field. The writer checks release, account, session and article scope, then reads current state under a per-entry lock. A satisfied request is a no-op. Other stale snapshots require reconciliation. There is no atomic compare-and-set against external clients.
+
+One PUT to the fixed entries endpoint carries one ID and one field. The writer never follows redirects or retries PUTs. It re-reads after a successful response or lost acknowledgement. A failed check restricts the affected article until a GET can reconcile it. The 15-second operation budget includes lock acquisition (up to two seconds), required identity checks, the change and read-back. Controlled verification also waits for history and counter checks. Browser requests time out at 20 seconds with a 25-second watchdog.
+
+Confirmed changes append UTC events in the private data directory under miniflux/news.lawipac.com, numeric user ID and mode. Verification, interactive and sample histories remain separate. Missing timestamps are never derived from Miniflux modification times. The UI retains changed articles until filter reload and displays warnings if history or counters are unavailable. A missing confirmation cannot establish the time or origin of an external change.
+
+Verification restricts one process to a single target and four ordered state transitions. The recovery journal records intent before dispatch. See [interrupted verification](LOCAL.md#write-gates-and-rollback). No live verification was performed in this stage.
+
+## Interactive performance
+
+The FastAPI process shares one lazy HTTPX client per source across reads and writes. Four slots bound concurrency. Idle connections expire after 30 seconds. Redirects and environment proxies stay disabled and request cookies are stripped. Shutdown drains pending local history tasks and closes the client.
+
+The local connection check after sign-in and manual refresh verifies the build and dev account. Interactive actions reuse successful verification for up to 60 seconds, then recheck on demand. This introduces a short identity-change detection window. Upstream authentication failures invalidate sessions and caches. Verification mode still checks identity on each operation.
+
+The warm interactive path reads the article, sends one explicit PUT and reads it again. Only a confirmed change unlocks as successful. The server timestamps the event and queues its SQLite insert in order per article. The browser checks save status separately through a local authenticated endpoint. An abrupt shutdown can lose a pending local event. A storage or counter failure never replays a write.
+
+After 500 ms without another action the browser requests authoritative counters. On a warm cache, a star change on an unread article refreshes starred unread totals only. A star change on a read article needs no new count query. A read change refreshes global and category unread counts and also starred unread if relevant. Stale or cold caches and manual refreshes can require a full fetch. Generation checks prevent older responses from replacing newer state. View changes, logout and unmount cancel outstanding browser count work. Counts can briefly lag the article.
