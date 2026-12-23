@@ -1,12 +1,14 @@
 # Roadmap and stage gates
 
-Phase 1A is implemented locally. See the [achievements and verification checklist](../README.md#verification-checklist). Owner acceptance is pending. Earlier owner API checks predate this implementation. Dates, resource budgets and provider choices are not committed.
+Phase 1B.1 is complete. See the [completion checklist](../README.md#phase-1b1-completion-checklist). Phase 1B.2 has not started.
 
 | Stage | Deliverable | Gate before starting / exiting |
 |---|---|---|
 | 0: handover | This ZIP, sanitized evidence, kickoff instructions | Delivered once verified; owner creates private repo and selects Phase 1 stack. |
-| 1A: read-only vertical slice | Authenticated server proxy, dynamic categories, paginated entries, safe text extraction, responsive dark UI, test fixtures | Stack and local authentication approved. Offline tests and build passed. Awaiting [manual acceptance](LOCAL.md#manual-acceptance). |
-| 1B: status controls | Read/unread and star/unstar with concurrency/error handling; mock integration first | Verify installed Miniflux version and endpoint semantics. Owner explicitly approves exact live test entry and restoration plan before real mutation. |
+| 1A: read-only vertical slice | Authenticated server proxy, dynamic categories, paginated entries, safe text extraction, responsive dark UI, test fixtures | Stack and local authentication approved. Offline tests and build passed. See [manual checks](LOCAL.md#manual-acceptance). |
+| 1B.1: interactive samples | Read/star actions, SQLite history, recovery and counts with synthetic data | Completed with owner approval. All 24 tests and the build passed using synthetic data. |
+| 1B.2: read-only compatibility | Check installed version, filters, counters and endpoint semantics | Separate live read approval, exposed credential remediation and dedicated credential required. |
+| 1B.3: controlled write verification | Verify read and bookmark changes and restoration | Owner approval of exact entry, operations and restoration plan required. |
 | 2: English audio | Provider abstraction, cached MP3, player and continuous queue | Confirm provider, budget, terms/data flow, secret handling; mocked tests; optional limited paid sample. |
 | 3: bilingual | Translation cache, language toggles, paired title/excerpt and independent voices | Confirm translation provider, target language and sequencing; review cache economics and failure behavior. |
 | 4: intelligence | Read-only adapter to existing AI Worker output, relevance filters and summary view | Confirm whether worker is still active, API/export contract and data ownership; no worker changes without separate approval. |

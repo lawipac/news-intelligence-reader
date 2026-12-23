@@ -1,4 +1,4 @@
-# Phase 1A local reader
+# Phase 1B.1 local reader
 
 Use PowerShell at the repository root. Tested with Node 24, npm, Python 3.12 and uv on Windows. Dependency installation needs package registry access. Runtime and tests use synthetic data only. No Miniflux or provider configuration is needed.
 
@@ -13,7 +13,10 @@ npm.cmd ci
 npm.cmd run build
 Set-Location ../backend
 uv sync --frozen --python 3.12
+# Only for first setup or an intentional password change
 uv run python password.py
+# Optional interactive sample mode in this PowerShell session
+$env:READER_READ_ONLY = "false"
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-access-log
 ```
 
@@ -22,6 +25,22 @@ Open http://127.0.0.1:8080 in Firefox. Use a unique local password (12–512 cha
 Run one process on a trusted local machine. Sessions expire after eight hours or on restart. The local HTTP cookie is HttpOnly and SameSite Strict. Use only loopback, since other services sharing the host can receive cookies. HTTPS with Secure cookies and separate approval are prerequisites for deployment. Stop with Ctrl+C to roll back. No migration or upstream change is involved.
 
 For frontend development, optionally run npm.cmd run dev from frontend in a second terminal with the backend running. Use http://127.0.0.1:5173. Rebuild for the compiled view.
+
+## Sample mode and rollback
+
+For an existing installation with the built frontend and password, stop any previous local Reader with Ctrl+C in its terminal. From the project root run the following in PowerShell.
+
+```powershell
+Set-Location backend
+$env:READER_READ_ONLY = "false"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-access-log
+```
+
+Expect “Sample data” in the header. To disable edits, stop the process, set `$env:READER_READ_ONLY = "true"` and restart. No live transport exists. Leave READER_MOCK_MODE true and READER_ALLOW_LIVE_WRITES false. Invalid live settings prevent startup.
+
+The 49 synthetic articles reset to their initial status on restart. Each run generates fresh sample dates. The latest verified actions for each sample ID remain visible across runs, so they can predate the current sample retrieval. Initial unread time uses sample retrieval. A starting read or starred flag carries no invented action time.
+
+The first confirmed change creates the activity table in ignored `data/reader.sqlite3`. READER_DATA_DIR is relative to the repository root unless absolute. Keep this directory private and outside the frontend. With the process stopped, copy the database to a private backup for restore or select a fresh directory to start a separate history. No migration of Miniflux data is involved. Phase 1A ignores this database.
 
 ## Checks
 
@@ -42,6 +61,19 @@ npm.cmd run test:e2e
 
 ## Manual acceptance
 
+This is a reusable checklist for a fresh run. See the [completed milestone](../README.md#phase-1b1-completion-checklist) for recorded verification. Start in interactive sample mode with a fresh process.
+
+- [ ] Open the keyboard icon beside Keyboard shortcuts. Verify all seven keys appear. Close with Escape and check that focus returns to the icon. Repeat with shortcuts disabled.
+- [ ] Open a headline and check Published and Last read. Star the article and check that Starred appears with its Sydney timestamp. Unstar it and verify the field disappears.
+
+- [ ] Verify the tab shows 40 unread with 30 loaded. Mark one read. The count falls to 39, the article stays in place and its background changes. Load more and confirm 40 rows including the retained one. Reverse the action before refresh.
+- [ ] In Business, confirm 6 unread. Change an article in its detail dialog and check the list, category superscript and title agree. Refresh and verify the read article leaves Unread.
+- [ ] Unstar within Starred. Verify the row remains until refresh and only an unread star affects the Starred superscript. Zero counts disappear.
+- [ ] Hover or focus the upper-right icons for actions and history. Compare publication and retrieval times. Restart and check history persists while synthetic flags reset.
+- [ ] Use J/K for next/previous, M for read status, S for star, O for original, Enter on the headline and Escape in detail. Turn off shortcuts in navigation and test standard keyboard controls.
+- [ ] With browser networking temporarily offline, attempt a change. Verify other controls unlock. Reconnect and use Check state if needed. No toggle should be replayed.
+- [ ] Repeat in read-only mode and verify edit controls are absent.
+
 - [ ] Check a wrong password fails and the owner password opens the sample reader.
 - [ ] Confirm 30 of 40 unread articles initially, load the remaining ten and refresh.
 - [ ] Switch between All articles, Starred and Unread. Select Business and confirm its filter persists across refresh.
@@ -52,6 +84,6 @@ npm.cmd run test:e2e
 
 ## Limits
 
-The synthetic adapter runs HTTPX MockTransport against mock.invalid. Categories come from tests/fixtures/categories.json. Mock and read-only flags must stay true. Other proposed environment settings are reserved. The reader currently uses Sydney time, 30 entries per page and publication order. Links with query strings, fragments or embedded login information are withheld. Text extraction caps input at 500,000 characters. No live compatibility or provider functionality is claimed.
+The synthetic adapter runs HTTPX MockTransport against mock.invalid. Categories come from tests/fixtures/categories.json. Only the local owner password hash, sample safety flags and data directory are used. The reader currently uses Sydney time, 30 entries per page and publication order. Links with query strings, fragments or embedded login information are withheld. Text extraction caps input at 500,000 characters. No live compatibility or provider functionality is claimed.
 
 Dependency versions are locked in backend/uv.lock and frontend/package-lock.json. Preserve third-party license notices when distributing builds, including Lucide icon notices. No distribution or deployment is part of this phase.

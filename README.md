@@ -1,8 +1,32 @@
 # News Intelligence Reader
 
+## Phase 1B.1 — Interactive sample reader · Completed
+
+The owner marked Phase 1B.1 complete. The Reader starts in read-only mode. Follow the [local setup guide](docs/LOCAL.md) to enable edits to synthetic articles.
+
+### Phase 1B.1 achievements
+
+- Read, unread, star and unstar controls sit beside the source and date. Tooltips explain each action. Confirmed changes appear in the list and detail dialog without moving articles until refresh or a view change.
+- The browser title shows unread articles in the selected scope. Category superscripts and the Starred count update after confirmed actions.
+- SQLite preserves verified sample activity across restarts. Article details show publication and last-read times in Sydney time, plus the star date while starred.
+- The keyboard icon opens a reference for all seven shortcuts, even when shortcuts are disabled.
+- Bounded waits release the interface after a stalled operation. An uncertain article can be checked without repeating its bookmark toggle.
+
+### Phase 1B.1 completion checklist
+
+- [x] Verified synthetic-only operation, read-only defaults and authenticated edit controls.
+- [x] Passed 16 backend tests covering activity history, counts, concurrency, access controls and failure recovery.
+- [x] Passed 5 frontend unit tests covering pagination, date handling, scoped counts and timeout recovery.
+- [x] Passed 3 Firefox tests covering desktop and mobile layouts, shortcut help, action timestamps and lost responses.
+- [x] Passed Ruff lint and formatting, ESLint, TypeScript checks and the production build. The existing Starlette HTTPX test client deprecation warning remains.
+- [x] Updated the [manual checklist](docs/LOCAL.md#manual-acceptance) and [roadmap](docs/ROADMAP.md).
+- [x] Owner marked the synthetic milestone complete.
+
+Phase 1B.2 requires separate approval for live reads. Live writes remain disabled.
+
 ## Phase 1A — Local read-only reader
 
-**Implemented and tested with synthetic data. Owner acceptance is pending.** See the [setup guide](docs/LOCAL.md) to run the reader.
+**Implemented and tested with synthetic data. This was the foundation for Phase 1B.1.** See the [setup guide](docs/LOCAL.md) to run the reader.
 
 ### Achievements
 
@@ -20,7 +44,7 @@
 - [ ] Owner completes the [manual acceptance checklist](docs/LOCAL.md#manual-acceptance) and records any issues.
 - [ ] Owner accepts Phase 1A.
 
-Phase 1B requires separate approval. Live checks and article changes remain outside this milestone.
+Phase 1A covered read-only use. See Phase 1B.1 above for interactive samples.
 
 ## Original handover (historical)
 

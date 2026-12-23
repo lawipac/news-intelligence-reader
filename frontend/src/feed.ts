@@ -5,11 +5,16 @@ export type Entry = {
   sourceTitle: string;
   excerpt: string;
   originalUrl: string | null;
+  createdAt: string | null;
+  activity: Partial<Record<"star" | "unstar" | "read" | "unread", string>>;
+  contentText?: string;
+  historyAvailable?: boolean;
   publishedAt: string | null;
   status: "read" | "unread";
   starred: boolean;
 };
 export type Page = {
+  historyAvailable: boolean;
   items: Entry[];
   total: number;
   offset: number;
@@ -37,4 +42,46 @@ export function stamp(value: string | null, now = Date.now()) {
       : minutes < 1440
         ? Math.floor(minutes / 60) + " hr ago"
         : local;
+}
+
+export type Counts = {
+  unread: number;
+  starredUnread: number;
+  categories: Record<number, number>;
+  starredCategories: Record<number, number>;
+};
+export function matches(item: Entry, view: string) {
+  return (
+    view === "all" ||
+    (view === "starred" ? item.starred : item.status === "unread")
+  );
+}
+export function title(
+  counts: Counts | undefined,
+  view: string,
+  category?: Category,
+) {
+  const star = view === "starred";
+  const n = category
+    ? (star ? counts?.starredCategories : counts?.categories)?.[category.id]
+    : star
+      ? counts?.starredUnread
+      : counts?.unread;
+  const label = [
+    category?.title,
+    star ? "Starred" : view === "all" ? "All articles" : "",
+    "News Intelligence Reader",
+  ]
+    .filter(Boolean)
+    .join(" — ");
+  return (n ? "(" + n + ") " : "") + label;
+}
+export function localTime(time?: string | null) {
+  return time
+    ? new Date(time).toLocaleString("en-AU", {
+        timeZone: "Australia/Sydney",
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "Unavailable";
 }

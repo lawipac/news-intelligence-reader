@@ -86,3 +86,14 @@ backend/ (app, adapters, tests); frontend/ (src, tests); tests/fixtures/ (synthe
 ## Phase 1A approval
 
 The owner approved FastAPI, Vue 3, TypeScript and Tailwind, a local single-owner Argon2id password and eight-hour in-memory sessions, same-origin loopback access, mock-only reads, Sydney display time, 30-entry pages and 350-character excerpts. No database, writes or deployment. The earlier proposal and decision table describe the handover. See [local operation](LOCAL.md) for implemented defaults.
+
+
+## Phase 1B.1 implementation
+
+The single-process synthetic adapter holds status and star overrides in memory. Every session sees the same sample state. GET /api/counts returns global and per-category unread totals plus their starred subsets. The UI uses matching loaded entries for its next offset, keeping nonmatching rows until refresh. Another tab can change results between pages. Refresh to reconcile external changes.
+
+Authenticated PUT /api/entries/{id}/status accepts a read or unread status. PUT /api/entries/{id}/star accepts a strict starred boolean. Both require an exact local origin, X-Reader header and explicitly enabled sample editing. The service locks one ID, compares current state, makes at most one change and verifies by reading again. A no-op adds no history. The mock models bookmark toggling only. These routes establish no contract with an installed Miniflux release.
+
+SQLite records operation ID, mock instance, owner namespace, entry ID, action and UTC time. It stores no article bodies. A history failure after verification produces a warning and preserves the confirmed state. Reads batch the latest activity by ID and action. Sample history and current state have separate lifetimes.
+
+Lock acquisition waits up to 2 seconds, each mock step up to 5 seconds, and the operation up to 15 seconds. SQLite contention waits up to 0.5 seconds. The browser blocks conflicting actions while saving, shows a spinner and a slow notice after 2 seconds, aborts at 20 seconds and has a 25-second watchdog. Expired results cannot overwrite a newer operation. An uncertain entry offers a read-only check at GET /api/entries/{id}/state. Reconnection and tab visibility changes also trigger checks for visible uncertain entries. Other articles remain usable. Pagination waits while a loaded entry has uncertain filter membership.

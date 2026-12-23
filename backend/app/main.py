@@ -1,5 +1,6 @@
 import os
 import secrets
+import sqlite3
 import time
 from collections import deque
 from pathlib import Path
@@ -16,15 +17,26 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import entry_service as service
+from . import history
 from . import miniflux as mf
+from . import mock_miniflux as mock
 
 root = Path(__file__).resolve().parents[2]
 load_dotenv(root / ".env", interpolate=False)
-if any(
-    os.getenv(k, "true").lower() != "true"
-    for k in ["READER_READ_ONLY", "READER_MOCK_MODE"]
-):
-    raise RuntimeError("Phase 1A requires mock and read-only mode")
+
+
+def writable():
+    if (
+        os.getenv("READER_MOCK_MODE", "true").lower() != "true"
+        or os.getenv("READER_ALLOW_LIVE_WRITES", "false").lower() != "false"
+    ):
+        raise RuntimeError("Only synthetic data is supported")
+    return os.getenv("READER_READ_ONLY", "true").lower() == "false"
+
+
+writable()
+writes = deque()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 sessions = {}
 attempts = deque()
@@ -104,7 +116,7 @@ def login(data: Login, response: Response):
                 sessions.pop(old, None)
         sessions[key] = clock() + 28800
     response.set_cookie("reader", key, httponly=True, samesite="strict", max_age=28800)
-    return {"authenticated": True}
+    return {"authenticated": True, "editable": writable()}
 
 
 @app.post("/api/auth/logout")
@@ -119,7 +131,7 @@ api = APIRouter(prefix="/api", dependencies=[Depends(owner)])
 
 @api.get("/auth/session")
 def session():
-    return {"authenticated": True}
+    return {"authenticated": True, "editable": writable()}
 
 
 def upstream(action):
@@ -180,11 +192,14 @@ def entries(
         )
         if not isinstance(data["entries"], list) or data["total"] < 0:
             raise ValueError
+        items = [mf.project(row) for row in data["entries"][:limit]]
+        available = attach_history(items)
         return mf.Page(
+            historyAvailable=available,
             total=data["total"],
             offset=offset,
             limit=limit,
-            items=[mf.project(row) for row in data["entries"][:limit]],
+            items=items,
         )
 
     return upstream(load)
@@ -194,7 +209,44 @@ def entries(
 def detail(entry_id: int):
     if entry_id < 1:
         raise HTTPException(422)
-    return upstream(lambda: mf.project(mf.fetch(f"entries/{entry_id}"), True))
+    item = upstream(lambda: mf.project(mf.fetch(f"entries/{entry_id}"), True))
+    item.historyAvailable = attach_history([item])
+    return item
+
+
+def attach_history(items):
+    try:
+        history.attach(items)
+        return True
+    except (sqlite3.Error, OSError, ValueError):
+        return False
+
+
+@api.get("/counts")
+def counts():
+    return upstream(mock.counts)
+
+
+@api.get("/entries/{entry_id}/state")
+async def check(entry_id: int):
+    throttle(reads, 120)
+    return await service.run(entry_id)
+
+
+def require_edit():
+    if not writable():
+        raise HTTPException(403, "Read-only sample mode")
+    throttle(writes, 60)
+
+
+@api.put("/entries/{entry_id}/status", dependencies=[Depends(require_edit)])
+async def status(entry_id: int, data: service.Status):
+    return await service.run(entry_id, "status", data.status)
+
+
+@api.put("/entries/{entry_id}/star", dependencies=[Depends(require_edit)])
+async def star(entry_id: int, data: service.Star):
+    return await service.run(entry_id, "starred", data.starred)
 
 
 app.include_router(api)
