@@ -1,6 +1,6 @@
 # Local reader setup
 
-Use PowerShell at the repository root. Tested with Node 24, npm, Python 3.12 and uv on Windows. Dependency installation needs package registry access. Runtime and tests use synthetic data only. No Miniflux or provider configuration is needed.
+Use PowerShell at the repository root. Tested with Node 24, npm, Python 3.12 and uv on Windows. Dependency installation needs package registry access. The default runtime and automated tests use synthetic data only. No Miniflux or provider configuration is needed.
 
 ```powershell
 # If using the workspace-local tools installed for this checkout
@@ -15,6 +15,8 @@ Set-Location ../backend
 uv sync --frozen --python 3.12
 # Only for first setup or an intentional password change
 uv run python password.py
+$env:READER_ENABLE_LIVE_READS = "false"
+$env:READER_MOCK_MODE = "true"
 # Optional interactive sample mode in this PowerShell session
 $env:READER_READ_ONLY_PREVIEW = "false"
 $env:READER_READ_ONLY = "false"
@@ -26,6 +28,40 @@ Open http://127.0.0.1:8080 in Firefox. Use a unique local password (12–512 cha
 Run one process on a trusted local machine. Sessions expire after eight hours or on restart. The local HTTP cookie is HttpOnly and SameSite Strict. Use only loopback, since other services sharing the host can receive cookies. HTTPS with Secure cookies and separate approval are prerequisites for deployment. Stop with Ctrl+C to roll back. No migration or upstream change is involved.
 
 For frontend development, optionally run npm.cmd run dev from frontend in a second terminal with the backend running. Use http://127.0.0.1:5173. Rebuild for the compiled view.
+
+## Development Reader gate
+
+Phase 1B.2C passed the approved dev browser check. Further live verification requires separate approval. A real GET can update login and key usage timestamps and create normal server logs.
+
+### Configuration after approval
+
+Use a single local process and the existing independent Reader password. Set the following values privately in the backend environment. Supply MINIFLUX_API_TOKEN separately using a dedicated dev API key. Check its ownership before enabling reads. The web process never falls back to READER_VERIFY_API_TOKEN and needs no Miniflux password. Leave credentials out of command lines and screenshots.
+
+```dotenv
+READER_MOCK_MODE=false
+READER_READ_ONLY_PREVIEW=false
+READER_READ_ONLY=true
+READER_ALLOW_LIVE_WRITES=false
+READER_ENABLE_LIVE_READS=true
+MINIFLUX_URL=https://news.lawipac.com
+MINIFLUX_EXPECTED_USERNAME=dev
+```
+
+PowerShell environment variables override the root .env file. Open a fresh shell if previous sample mode flags are still set. Keep .env contents out of troubleshooting reports.
+
+Use the loopback server command above without the interactive sample overrides. Startup and local login make no upstream requests themselves. After sign-in the browser calls the local connection endpoint, which checks version 2.3.5, the expected build and the dev identity before enabling data routes. Manual refresh repeats these checks. The process pins the numeric account ID. A mismatch or upstream authentication rejection invalidates local sessions and clears cached counts and categories. No sample fallback, account selector, live SQLite activity or write operations are available.
+
+Categories cache for five minutes and unread counts for 30 seconds. Refresh bypasses both caches. Global lists and totals use visible subscriptions. A selected category includes its own hidden subscriptions. There is no polling. Four concurrent GETs share a cooldown. Connect and read timeouts are 5 and 10 seconds, with one eligible retry, a 15-second backend operation deadline, 20-second browser timeout and 25-second recovery timer for list and article loads.
+
+### Repeatable manual checks for future approved runs
+
+- [ ] Sign in locally and confirm Live · Read only, dev, release, refresh time, latency and count strategy in connection information.
+- [ ] Compare global and category lists, unread superscripts, browser title and starred counts against the dev account. Check empty views and pagination.
+- [ ] Open a headline. Compare Sydney publication and retrieval times. Confirm plain text structure, no automatic publisher requests and no invented activity dates.
+- [ ] Use N and P within loaded articles, then Escape. Confirm list focus, scroll position and unchanged read and star state. M and S must have no effect.
+- [ ] Refresh mid-list. Confirm position recovery or the return option when the article is outside the refreshed window. Check sign-out clears protected content.
+
+To roll back, stop the local process, remove the runtime credential, restore mock mode and read-only mode, disable live reads and preview, and restart. No database migration is required. Personal-account access and live write tests require separate decisions.
 
 ## Offline API preview
 
@@ -66,7 +102,7 @@ $env:READER_READ_ONLY = "false"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-access-log
 ```
 
-Expect “Sample data” in the header. To disable edits, stop the process, set `$env:READER_READ_ONLY = "true"` and restart. No live transport exists. Leave READER_MOCK_MODE true and READER_ALLOW_LIVE_WRITES false. Invalid live settings prevent startup.
+Expect “Sample data” in the header. To disable edits, stop the process, set `$env:READER_READ_ONLY = "true"` and restart. Keep READER_ENABLE_LIVE_READS false for all sample modes. Leave READER_MOCK_MODE true and READER_ALLOW_LIVE_WRITES false. Invalid live settings prevent startup.
 
 The 49 synthetic articles reset to their initial status on restart. Each run generates fresh sample dates. The latest verified actions for each sample ID remain visible across runs, so they can predate the current sample retrieval. Initial unread time uses sample retrieval. A starting read or starred flag carries no invented action time.
 
@@ -114,6 +150,6 @@ This is a reusable checklist for a fresh run. See the [completed milestone](../R
 
 ## Limits
 
-The synthetic adapter runs HTTPX MockTransport against mock.invalid. Categories come from tests/fixtures/categories.json. Only the local owner password hash, sample safety flags and data directory are used. The reader currently uses Sydney time, 30 entries per page and publication order. Links with fragments or embedded login information are withheld. Query strings are limited to at most three numeric id, article_id, page or p parameters. Text extraction caps input at 500,000 characters. No live compatibility or provider functionality is claimed.
+The synthetic adapter runs HTTPX MockTransport against mock.invalid. Categories come from tests/fixtures/categories.json. Only the local owner password hash, sample safety flags and data directory are used. The reader currently uses Sydney time, 30 entries per page and publication order. Links with fragments or embedded login information are withheld. Query strings are limited to at most three numeric id, article_id, page or p parameters. Text extraction caps input at 500,000 characters. The sample adapter makes no live requests.
 
 Dependency versions are locked in backend/uv.lock and frontend/package-lock.json. Preserve third-party license notices when distributing builds, including Lucide icon notices. No distribution or deployment is part of this phase.

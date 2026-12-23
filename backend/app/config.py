@@ -1,4 +1,4 @@
-"""Phase 1B.2A can only construct offline sources."""
+"""Fail closed on conflicting reader modes."""
 
 import os
 from dataclasses import dataclass, field
@@ -13,8 +13,10 @@ def flag(name, default):
 
 
 def preview():
-    if not flag("READER_MOCK_MODE", "true") or flag(
-        "READER_ALLOW_LIVE_WRITES", "false"
+    if (
+        flag("READER_ENABLE_LIVE_READS", "false")
+        or not flag("READER_MOCK_MODE", "true")
+        or flag("READER_ALLOW_LIVE_WRITES", "false")
     ):
         raise RuntimeError("Live connections and live writes are disabled")
     enabled = flag("READER_READ_ONLY_PREVIEW", "false")
@@ -52,3 +54,18 @@ class Endpoint:
             or not all(32 < ord(c) < 127 for c in self.token)
         ):
             raise ValueError("Invalid HTTPS origin or missing API credential")
+
+
+def live_endpoint():
+    if not flag("READER_ENABLE_LIVE_READS", "false"):
+        return None
+    if (
+        flag("READER_MOCK_MODE", "true")
+        or flag("READER_READ_ONLY_PREVIEW", "false")
+        or not flag("READER_READ_ONLY", "true")
+        or flag("READER_ALLOW_LIVE_WRITES", "false")
+        or os.getenv("MINIFLUX_EXPECTED_USERNAME") != "dev"
+        or os.getenv("MINIFLUX_URL") != "https://news.lawipac.com"
+    ):
+        raise RuntimeError("Invalid development read-only configuration")
+    return Endpoint(os.environ["MINIFLUX_URL"], os.getenv("MINIFLUX_API_TOKEN", ""))

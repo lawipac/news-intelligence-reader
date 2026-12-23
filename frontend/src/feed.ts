@@ -7,6 +7,10 @@ export type Entry = {
   originalUrl: string | null;
   createdAt: string | null;
   activity: Partial<Record<"star" | "unstar" | "read" | "unread", string>>;
+  blocks?: {
+    kind: "heading" | "paragraph" | "quote" | "row" | "bullet" | "number";
+    text: string;
+  }[];
   contentText?: string;
   historyAvailable?: boolean;
   publishedAt: string | null;
@@ -45,6 +49,7 @@ export function stamp(value: string | null, now = Date.now()) {
 }
 
 export type Counts = {
+  strategy?: string;
   unread: number;
   starredUnread: number;
   categories: Record<number, number | null>;

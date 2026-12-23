@@ -22,6 +22,8 @@ for (const width of [1366, 360])
       "J",
       "K",
       "Enter",
+      "N",
+      "P",
       "M",
       "S",
       "O",

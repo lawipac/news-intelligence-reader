@@ -110,7 +110,7 @@ The browser retains the existing pane on a failed same-scope refresh and clears 
 
 ## Phase 1B.2B — offline engineering
 
-The web application remains synthetic. Its API preview prefers category total_unread fields. It uses globally_visible for global lists and global unread totals, including starred views. Explicit category scopes retain all their feeds. Category totals can exceed global visible unread totals. Feed aggregation, if needed, is checked against an unfiltered total.
+The default web application remains synthetic. The API preview and gated development Reader prefer category total_unread fields. Both use globally_visible for global lists and global unread totals, including starred views. Explicit category scopes retain all their feeds. Category totals can exceed global visible unread totals. Feed aggregation, if needed, is checked against an unfiltered total.
 
 The [standalone verifier](MINIFLUX_API.md#phase-1b2b-verification-plan) has its own transport, endpoint and query restrictions, deadlines and request budget. It cannot be selected through the web session or preview flags. It does not use the Reader database or load a general-purpose API token. The default mode is synthetic. Explicitly authorized live runs must match the fixed HTTPS origin, release commit and development profile. The subsequent [live verification](MINIFLUX_API.md#live-verification-results) passed all 20 checks. Controlled tests confirmed explicit status and star updates in both directions. The web reader has no live write path.
 

@@ -417,3 +417,78 @@ sup {
 .connection-list dt {
   color: #aeb8c5;
 }
+
+dialog.reading {
+  width: min(840px, 94vw);
+  padding-top: 0;
+  overscroll-behavior: contain;
+}
+.reading-bar {
+  position: sticky;
+  top: 0;
+  background: #1d242d;
+  z-index: 5;
+  padding-block: 10px;
+  font-size: 24px;
+  gap: 8px;
+}
+.prose {
+  font-size: clamp(17px, 2vw, 18px);
+  line-height: 1.7;
+  white-space: pre-line;
+  color: #c3ccd8;
+  counter-reset: ordered;
+}
+.prose > * {
+  margin-block: 1em;
+}
+.prose h3 {
+  font-size: 1.18em;
+  font-weight: 600;
+  color: white;
+}
+.prose blockquote {
+  border-left: 3px solid var(--blue);
+  padding-left: 1em;
+}
+.prose .bullet::before {
+  content: "•  ";
+}
+.prose .number {
+  counter-increment: ordered;
+}
+.prose .number::before {
+  content: counter(ordered) ". ";
+}
+.prose .row {
+  font-variant-numeric: tabular-nums;
+}
+
+.live-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: #14181e;
+  padding-block: 6px;
+}
+.live-toolbar h1 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.live-toolbar ~ article {
+  scroll-margin-top: 75px;
+}
+.reading-bar button {
+  min-width: 44px;
+  justify-content: center;
+}
+.reading-bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.lost-anchor {
+  position: sticky;
+  top: 62px;
+  z-index: 3;
+}

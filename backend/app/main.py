@@ -21,20 +21,27 @@ from pydantic import BaseModel, Field
 from . import config, history
 from . import entry_service as service
 from . import miniflux as mf
-from .live_miniflux import offline_source
+from .live_miniflux import DevelopmentReader, IdentityError, offline_source
 
 root = Path(__file__).resolve().parents[2]
 if not os.environ.get("READER_SKIP_DOTENV"):
     load_dotenv(root / ".env", interpolate=False)
 
 
-source = offline_source() if config.preview() else mf.SampleReader()
+endpoint = config.live_endpoint()
+source = (
+    DevelopmentReader(endpoint, None)
+    if endpoint
+    else offline_source()
+    if config.preview()
+    else mf.SampleReader()
+)
 
 
 def writable():
     return (
-        not config.preview()
-        and not source.preview
+        not source.preview
+        and not config.preview()
         and not config.flag("READER_READ_ONLY", "true")
     )
 
@@ -43,13 +50,18 @@ def session_info():
     return {
         "authenticated": True,
         "editable": writable(),
-        "source": "preview" if source.preview else "sample",
+        "source": "live"
+        if isinstance(source, DevelopmentReader)
+        else "preview"
+        if source.preview
+        else "sample",
     }
 
 
 writes = deque()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 sessions = {}
+verified = set()
 attempts = deque()
 reads = deque()
 lock = Lock()
@@ -64,6 +76,7 @@ async def guard(request: Request, call_next):
         "127.0.0.1:5173",
         "127.0.0.1:8081",
         "127.0.0.1:8082",
+        "127.0.0.1:8083",
     ):
         return Response(status_code=403)
     if request.method != "GET" and (
@@ -101,6 +114,7 @@ def throttle(queue, limit):
 def owner(request: Request):
     key = request.cookies.get("reader")
     if sessions.get(key, 0) <= clock():
+        verified.discard(key)
         sessions.pop(key, None)
         raise HTTPException(401, "Sign in required")
     return key
@@ -129,6 +143,7 @@ def login(data: Login, response: Response):
     with lock:
         for old in list(sessions):
             if sessions.get(old, 0) <= clock():
+                verified.discard(old)
                 sessions.pop(old, None)
         sessions[key] = clock() + 28800
     response.set_cookie("reader", key, httponly=True, samesite="strict", max_age=28800)
@@ -137,6 +152,7 @@ def login(data: Login, response: Response):
 
 @app.post("/api/auth/logout")
 def logout(response: Response, key=Depends(owner)):  # noqa: B008
+    verified.discard(key)
     sessions.pop(key, None)
     response.delete_cookie("reader")
     return {"authenticated": False}
@@ -146,8 +162,46 @@ api = APIRouter(prefix="/api", dependencies=[Depends(owner)])
 
 
 @api.get("/auth/session")
-def session():
-    return session_info()
+def session(key=Depends(owner)):  # noqa: B008
+    info = session_info()
+    if isinstance(source, DevelopmentReader):
+        info["remaining"] = max(0, int(sessions.get(key, 0) - clock()))
+    return info
+
+
+def invalidate(reason):
+    with lock:
+        sessions.clear()
+        verified.clear()
+        source.category_cache = None
+        source.counters.cached = None
+        source.counters.mapping = None
+    raise HTTPException(401, reason)
+
+
+@api.get("/connection")
+async def connection(request: Request):
+    if not isinstance(source, DevelopmentReader):
+        raise HTTPException(404)
+    key = owner(request)
+    verified.discard(key)
+    info = await upstream(source.identify)
+    owner(request)
+    verified.add(key)
+    return {**info, "remaining": max(0, int(sessions.get(key, 0) - clock()))}
+
+
+async def protected(request, action):
+    if not isinstance(source, DevelopmentReader):
+        return await upstream(action)
+    key = owner(request)
+    if key not in verified:
+        raise HTTPException(403, "Verify connection first")
+    data = await upstream(action)
+    owner(request)
+    if key not in verified:
+        raise HTTPException(403, "Verify connection first")
+    return data
 
 
 async def upstream(action):
@@ -155,9 +209,13 @@ async def upstream(action):
     try:
         async with asyncio.timeout(15):
             return await action()
+    except IdentityError as exc:
+        invalidate(str(exc))
     except httpx.HTTPStatusError as e:
         code = e.response.status_code
         if code in (401, 403):
+            if isinstance(source, DevelopmentReader):
+                invalidate("Upstream authentication failed")
             raise HTTPException(502, "Upstream authentication failed") from None
         if code == 404:
             raise HTTPException(404, "Article unavailable") from None
@@ -178,29 +236,36 @@ async def upstream(action):
 
 
 @api.get("/categories")
-async def categories(refresh: bool = False):
-    return await upstream(lambda: source.categories(refresh))
+async def categories(request: Request, refresh: bool = False):
+    return await protected(request, lambda: source.categories(refresh))
 
 
 @api.get("/entries")
 async def entries(
+    request: Request,
     view: Literal["all", "unread", "starred"] = "unread",
     category: int | None = Query(None, gt=0),
     limit: int = Query(30, ge=1, le=100),
     offset: int = Query(0, ge=0, le=1000000),
 ):
-    page = await upstream(lambda: source.entries(view, category, limit, offset))
-    if not source.preview:
+    page = await protected(
+        request, lambda: source.entries(view, category, limit, offset)
+    )
+    if isinstance(source, DevelopmentReader):
+        page.historyAvailable = False
+    elif not source.preview:
         page.historyAvailable = await asyncio.to_thread(attach_history, page.items)
     return page
 
 
 @api.get("/entries/{entry_id}")
-async def detail(entry_id: int):
+async def detail(request: Request, entry_id: int):
     if entry_id < 1:
         raise HTTPException(422)
-    item = await upstream(lambda: source.entry(entry_id))
-    if not source.preview:
+    item = await protected(request, lambda: source.entry(entry_id))
+    if isinstance(source, DevelopmentReader):
+        item.historyAvailable = False
+    elif not source.preview:
         item.historyAvailable = await asyncio.to_thread(attach_history, [item])
     return item
 
@@ -214,8 +279,10 @@ def attach_history(items):
 
 
 @api.get("/counts")
-async def counts(category: int | None = Query(None, gt=0), refresh: bool = False):
-    return await upstream(lambda: source.counts(category, refresh))
+async def counts(
+    request: Request, category: int | None = Query(None, gt=0), refresh: bool = False
+):
+    return await protected(request, lambda: source.counts(category, refresh))
 
 
 @api.get("/entries/{entry_id}/state")

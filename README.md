@@ -1,8 +1,22 @@
 # News Intelligence Reader
 
+## Phase 1B.2C — Read-only Reader · Completed
+
+### Phase 1B.2C achievements
+
+The default Reader still uses samples. The new opt-in development mode verifies the release and dev account after local sign-in. It supports read-only browsing, plain text article blocks, Sydney dates, connection diagnostics and keyboard navigation. Refresh checks up to 90 articles to recover the reading position.
+
+### Phase 1B.2C completion checklist
+
+- [x] Tested access controls, identity changes, counter visibility, safe rendering and recovery using synthetic data.
+- [x] Passed 81 backend tests, 5 frontend unit tests, 8 Firefox tests and all 20 mocked compatibility checks. Lint, formatting, type checking and build passed.
+- [x] Verified dev identity, global and category counts, filtering, pagination and article navigation in Firefox.
+- [x] Confirmed position recovery, unchanged state for two articles, mobile layout and logout.
+- [x] Recorded [live dev results](docs/MINIFLUX_API.md#phase-1b2c-reader-verification) and [setup and rollback](docs/LOCAL.md#development-reader-gate). The owner approved completion.
+
 ## Phase 1B.2B — Miniflux API verification · Completed
 
-**All 20 live checks passed** in 16 GET requests against Miniflux 2.3.5 (commit `faecfa2f`) on the development account. See the [live results and restoration record](docs/MINIFLUX_API.md#live-verification-results). The web reader still uses synthetic data. Phase 1B.2C requires separate approval.
+**All 20 live checks passed** in 16 GET requests against Miniflux 2.3.5 (commit `faecfa2f`) on the development account. See the [live results and restoration record](docs/MINIFLUX_API.md#live-verification-results).
 
 ### Phase 1B.2B achievements
 

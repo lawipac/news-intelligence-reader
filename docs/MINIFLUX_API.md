@@ -108,7 +108,7 @@ The owner separately authorized three temporary changes on that account. The fol
 | Second article | Unread, unstarred | Unread, starred | Unread, unstarred |
 | Other category | Globally visible | Hidden globally | Globally visible |
 
-The final identity and baseline comparison passed. Normal authentication logs and usage or modification timestamps may reflect the run. The evidence excludes personal article details, account counts and credentials. It establishes the tested API behavior on this account only. The web reader remains synthetic, and no further live operations are authorized by this record.
+The final identity and baseline comparison passed. Normal authentication logs and usage or modification timestamps may reflect the run. The evidence excludes personal article details, account counts and credentials. It establishes the tested API behavior on this account only. The web reader used synthetic data during Phase 1B.2B, and no further live operations are authorized by this record.
 
 ## Phase 1B.2B verification plan
 
@@ -162,3 +162,17 @@ The [2.3.5 authentication middleware](https://github.com/miniflux/v2/blob/2.3.5/
 3. For Phase 1B.3, review explicit starred-state updates through PUT /v1/entries first. The bookmark endpoint is a toggle; obtain current state, compare with desired state, serialize per-entry toggles, re-read after mutation. On timeout re-fetch instead of retrying blindly. No credentials in logs.
 4. If separately approved for live mutation, perform one change, re-read to confirm, restore original state and verify restoration even if another step fails. Avoid racing other clients; report any ambiguity rather than guessing.
 5. Do not send write requests in handover, test fixtures or default readonly mode. Confirm with owner any uncertainty about version or test entry.
+
+## Phase 1B.2C Reader verification
+
+**Passed on the dev account only.** The approved Firefox run used an isolated loopback process, temporary local password and dedicated dev key. Startup made zero upstream requests. The successful run made 24 HTTPS GETs. Two preliminary attempts made zero and seven GETs respectively while resolving verification script issues. No upstream writes or external publisher requests were observed. Authentication timestamps and normal server logs may reflect the checks.
+
+| Area | Observed result |
+|---|---|
+| Identity | Diagnostics showed dev, Miniflux 2.3.5, connected status, latency and native category totals. |
+| Lists | The browser title and category badges matched API counts. Pagination, a category selection, All articles and Starred passed. |
+| Detail | Structured text and publication and retrieval labels appeared. N and P changed articles. Escape restored headline focus. M and S made no changes. |
+| Refresh | Reading position was preserved. The first two inspected entries retained their read and star states. |
+| Mobile and logout | The list fit a 360-pixel viewport. Signing out removed the rows. The temporary server stopped. |
+
+Missing-article recovery, expiry and account rejection were exercised with synthetic responses. A separate loopback startup check returned HTTP 200 for the homepage and health endpoint without contacting Miniflux. Personal-account access and writes remain outside this approval.

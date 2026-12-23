@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 os.environ.update(
+    READER_ENABLE_LIVE_READS="false",
     READER_SKIP_DOTENV="1",
     READER_MOCK_MODE="true",
     READER_ALLOW_LIVE_WRITES="false",

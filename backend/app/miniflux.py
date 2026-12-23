@@ -5,7 +5,7 @@ from typing import Literal
 from urllib.parse import parse_qsl, urlsplit
 
 import httpx
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment, NavigableString
 from pydantic import BaseModel, PositiveInt, StrictBool
 
 from . import mock_miniflux as mock
@@ -33,7 +33,75 @@ class Entry(BaseModel):
     activity: dict[str, datetime] = {}
 
 
+class Block(BaseModel):
+    kind: Literal["paragraph", "heading", "quote", "bullet", "number", "row"]
+    text: str
+
+
+def blocks(raw):
+    """Walk text in document order, including malformed or deeply nested feeds."""
+    soup = BeautifulSoup((raw or "")[:500000], "html.parser")
+    result = []
+    parts = []
+    kinds = {
+        "p": "paragraph",
+        "div": "paragraph",
+        "blockquote": "quote",
+        "li": "bullet",
+        "tr": "row",
+        **{f"h{i}": "heading" for i in range(1, 7)},
+    }
+
+    def flush(kind):
+        text = "\n".join(
+            " ".join(line.split()) for line in "".join(parts).split("\n")
+        ).strip()
+        if text:
+            result.append(Block(kind=kind, text=text))
+        parts.clear()
+
+    stack = [(soup, "paragraph")]
+    while stack:
+        node, kind = stack.pop()
+        if node is None:
+            flush(kind)
+        elif isinstance(node, Comment):
+            continue
+        elif isinstance(node, NavigableString):
+            parts.append(str(node).replace("\n", " "))
+        elif node.name in {
+            "script",
+            "style",
+            "iframe",
+            "object",
+            "svg",
+            "template",
+            "noscript",
+            "head",
+            "form",
+            "video",
+            "audio",
+        }:
+            continue
+        elif node.name == "br":
+            parts.append("\n")
+        else:
+            if node.name in kinds:
+                flush(kind)
+                if node.name == "li" and node.parent.name == "ol":
+                    kind = "number"
+                elif kind == "paragraph" or node.name not in ("div", "p"):
+                    kind = kinds[node.name]
+                stack.append((None, kind))
+            if node.name in ("td", "th"):
+                parts.append("  |  " if parts and parts[-1].strip() else " ")
+            stack.extend((child, kind) for child in reversed(node.contents))
+    flush("paragraph")
+    return result
+
+
 class Detail(Entry):
+    blocks: list[Block]
     historyAvailable: bool = True
     contentText: str
 
@@ -122,7 +190,11 @@ def project(row, detail=False):
         language=row.get("language"),
         status=row["status"],
         starred=row["starred"],
-        **({"contentText": text} if detail else {}),
+        **(
+            {"contentText": text, "blocks": blocks(row.get("content"))}
+            if detail
+            else {}
+        ),
     )
 
 

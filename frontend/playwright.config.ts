@@ -9,5 +9,9 @@ export default defineConfig({
   testDir: "./e2e",
   workers: 1,
   use: { browserName: "firefox", baseURL: "http://127.0.0.1:8081" },
-  webServer: [server(8081), server(8082, "--preview")],
+  webServer: [
+    server(8081),
+    server(8082, "--preview"),
+    server(8083, "--development"),
+  ],
 });

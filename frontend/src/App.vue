@@ -2,7 +2,14 @@
 import { localTime } from "./feed";
 import ArticleActions from "./ArticleActions.vue";
 import { useEntryActions } from "./useEntryActions";
-import { ref, onMounted, onUnmounted, computed, watchEffect } from "vue";
+import {
+  nextTick,
+  ref,
+  onMounted,
+  onUnmounted,
+  computed,
+  watchEffect,
+} from "vue";
 import {
   Newspaper,
   Star,
@@ -30,13 +37,29 @@ const views = [
   { id: "all", name: "All articles", icon: Layers },
   { id: "starred", name: "Starred", icon: Star },
 ];
+const live = ref(false);
+type Identity = { account: string; version: string; remaining: number };
+const identity = ref<Identity>();
+let expiry: number | undefined;
+let expiresAt = 0;
+function expireAfter(seconds: number) {
+  clearTimeout(expiry);
+  expiresAt = Date.now() + seconds * 1000;
+  expiry = window.setTimeout(expire, seconds * 1000);
+}
+function expire() {
+  clear();
+  error.value = "Session expired. Sign in again.";
+}
 const preview = ref(false),
   diagnostics = ref<HTMLDialogElement>();
 const lastRefresh = ref(""),
   latency = ref<number>(),
   connection = ref("Waiting"),
   freshness = ref("");
-const sourceName = computed(() => (preview.value ? "Mock API" : "Sample data"));
+const sourceName = computed(() =>
+  live.value ? "Live" : preview.value ? "Mock API" : "Sample data",
+);
 const badge = computed(() =>
   connection.value === "Unavailable" ||
   connection.value === "Authentication failed"
@@ -86,6 +109,12 @@ let retry: () => void;
 function clear() {
   generation++;
   reset();
+  live.value = false;
+  clearTimeout(expiry);
+  expiresAt = 0;
+  identity.value = undefined;
+  help.value?.close();
+  lost.value = false;
   preview.value = false;
   lastRefresh.value = "";
   latency.value = undefined;
@@ -124,10 +153,13 @@ async function api<T>(
       : { signal: signal ?? AbortSignal.timeout(20000) },
   );
   if (!res.ok) {
-    if (res.status === 401 && signed.value) clear();
-    throw Error(
-      (await res.json().catch(() => null))?.detail || "Reader unavailable",
-    );
+    const reason =
+      (await res.json().catch(() => null))?.detail || "Reader unavailable";
+    if (res.status === 401 && signed.value && !signal?.aborted) {
+      clear();
+      error.value = reason;
+    }
+    throw Error(reason);
   }
   return res.json();
 }
@@ -140,7 +172,11 @@ async function auth(action: string) {
   busy.value = true;
   error.value = "";
   try {
-    const session = await api<{ editable: boolean; source: string }>(
+    const session = await api<{
+      editable: boolean;
+      source: string;
+      remaining?: number;
+    }>(
       "auth/" + action,
       action === "session"
         ? undefined
@@ -152,8 +188,10 @@ async function auth(action: string) {
       clear();
       return;
     }
+    live.value = session.source === "live";
+    if (live.value) expireAfter(session.remaining ?? 28800);
     preview.value = session.source === "preview";
-    editable.value = !preview.value && session.editable;
+    editable.value = !live.value && !preview.value && session.editable;
     signed.value = true;
     await load();
   } catch (e) {
@@ -167,17 +205,40 @@ async function auth(action: string) {
   }
 }
 
+const lost = ref(false);
+function beginning() {
+  lost.value = false;
+  window.scrollTo(0, 0);
+}
+function anchor() {
+  const rows = Array.from(document.querySelectorAll("article"));
+  const visible = (el: Element) =>
+    el.getBoundingClientRect().bottom >
+      (document.querySelector(".live-toolbar")?.getBoundingClientRect()
+        .bottom ?? 0) && el.getBoundingClientRect().top < innerHeight;
+  const focused = entries.value.findIndex((e) => e.id === selected.value);
+  const index =
+    rows[focused] && visible(rows[focused]) ? focused : rows.findIndex(visible);
+  if (index < 0) return;
+  return {
+    index,
+    id: entries.value[index].id,
+    top: rows[index].getBoundingClientRect().top,
+  };
+}
 async function load(append = false, force = false) {
   if (pending.value) return;
   const current = ++generation;
   const nextScope = view.value.id + "-" + (category.value?.id ?? 0);
   const same = scope === nextScope;
+  const position = force && same && !append ? anchor() : undefined;
   const start = performance.now();
   menu.value = false;
   busy.value = true;
   error.value = "";
   notice.value = "";
   if (!same) {
+    lost.value = false;
     entries.value = [];
     total.value = 0;
     hasMore.value = false;
@@ -191,6 +252,13 @@ async function load(append = false, force = false) {
     view: view.value.id,
     offset: String(append ? offset.value : 0),
   });
+  if (position)
+    query.set(
+      "limit",
+      String(
+        Math.min(90, Math.max(30, entries.value.length, position.index + 10)),
+      ),
+    );
   const counterQuery = new URLSearchParams({ refresh: String(force) });
   if (category.value) {
     query.set("category", String(category.value.id));
@@ -210,6 +278,12 @@ async function load(append = false, force = false) {
   try {
     const read = <T,>(path: string) =>
       api<T>(path, undefined, "GET", controller.signal);
+    if (live.value && (!identity.value || force)) {
+      const info = await read<Identity>("connection");
+      if (current !== generation) return;
+      identity.value = info;
+      expireAfter(info.remaining);
+    }
     const categoryRead = append
       ? categories.value
       : read<Category[]>("categories?refresh=" + force);
@@ -240,10 +314,17 @@ async function load(append = false, force = false) {
     categories.value = cats;
     counts.value = latest;
     entries.value = next;
-    if (!append) selected.value = undefined;
+    if (!append) {
+      lost.value = !!position && !next.some((item) => item.id === position.id);
+      selected.value = lost.value ? undefined : position?.id;
+      if (category.value)
+        category.value =
+          cats.find((c) => c.id === category.value?.id) ?? category.value;
+    }
     total.value = page.total + entries.value.length - offset.value;
     hasMore.value = offset.value < page.total;
-    if (!page.historyAvailable) notice.value = "Activity history unavailable.";
+    if (!live.value && !page.historyAvailable)
+      notice.value = "Activity history unavailable.";
     connection.value = "Connected";
     if (!append) lastRefresh.value = new Date().toISOString();
     freshness.value = "";
@@ -252,8 +333,17 @@ async function load(append = false, force = false) {
       notice.value = "Some unread counts are unavailable.";
       connection.value = "Partial results";
     }
+
+    if (position) {
+      await nextTick();
+      const index = next.findIndex((item) => item.id === position.id);
+      const el = document.querySelectorAll("article")[index];
+      if (el && current === generation)
+        window.scrollBy(0, el.getBoundingClientRect().top - position.top);
+    }
   } catch (e) {
     if (current === generation) {
+      if (live.value && force) identity.value = undefined;
       error.value = controller.signal.aborted
         ? "Reader request timed out."
         : message(e);
@@ -270,19 +360,46 @@ async function load(append = false, force = false) {
     if (current === generation) busy.value = false;
   }
 }
+function closeDetail() {
+  detail.value = undefined;
+  if (!signed.value) return;
+  const index = entries.value.findIndex((item) => item.id === selected.value);
+  const target =
+    document.querySelectorAll<HTMLButtonElement>("article h2 button")[index];
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "nearest" });
+}
+function adjacent(direction: number) {
+  const index = entries.value.findIndex((e) => e.id === detail.value?.id);
+  return entries.value[index + direction];
+}
+function navigate(direction: number) {
+  const item = adjacent(direction);
+  if (item) void open(item);
+}
 async function open(item: Entry) {
   if (blocked.value) return;
   const current = ++generation;
   busy.value = true;
   error.value = "";
+  const timer = window.setTimeout(() => {
+    if (current !== generation) return;
+    generation++;
+    busy.value = false;
+    failed("Timeout");
+    error.value = "Article request timed out.";
+    retry = () => open(item);
+  }, 25000);
   try {
     const result = await api<Entry>("entries/" + item.id);
     if (current === generation) {
+      selected.value = item.id;
       Object.assign(item, result);
       detail.value = item;
-      if (!result.historyAvailable)
+      if (!live.value && !result.historyAvailable)
         notice.value = "Activity history unavailable.";
-      dialog.value?.showModal();
+      if (!dialog.value?.open) dialog.value?.showModal();
+      dialog.value?.scrollTo(0, 0);
     }
   } catch (e) {
     if (current === generation) {
@@ -291,6 +408,7 @@ async function open(item: Entry) {
       retry = () => open(item);
     }
   } finally {
+    clearTimeout(timer);
     if (current === generation) busy.value = false;
   }
 }
@@ -299,6 +417,8 @@ const keys = [
   ["J", "Next article"],
   ["K", "Previous article"],
   ["Enter", "Open the focused headline"],
+  ["N", "Next loaded article in detail"],
+  ["P", "Previous loaded article in detail"],
   ["M", "Mark as read or unread"],
   ["S", "Star or unstar"],
   ["O", "Open original in a new tab"],
@@ -337,7 +457,8 @@ function key(event: KeyboardEvent) {
   const item = modal ? detail.value : entries.value[index];
   if (!item || (!modal && target.closest("nav,header"))) return;
   if (k === "enter" && !modal && !target.closest("button,a")) void open(item);
-  if (k === "s" || k === "m") {
+  if (modal && (k === "n" || k === "p")) navigate(k === "n" ? 1 : -1);
+  if (editable.value && (k === "s" || k === "m")) {
     event.preventDefault();
     void perform(item, k === "s" ? "star" : "status");
   }
@@ -345,10 +466,11 @@ function key(event: KeyboardEvent) {
     window.open(item.originalUrl, "_blank", "noopener,noreferrer");
 }
 async function recover() {
+  if (expiresAt && Date.now() >= expiresAt) return expire();
   resume();
   if (document.hidden || blocked.value) return;
   if (
-    preview.value &&
+    (live.value || preview.value) &&
     lastRefresh.value &&
     Date.now() - Date.parse(lastRefresh.value) > 300000
   )
@@ -367,6 +489,7 @@ onMounted(() => {
   window.addEventListener("online", recover);
 });
 onUnmounted(() => {
+  clearTimeout(expiry);
   reset();
   document.removeEventListener("keydown", key);
   document.removeEventListener("visibilitychange", recover);
@@ -400,7 +523,11 @@ onUnmounted(() => {
       @click="diagnostics?.showModal()"
     >
       {{
-        connection === "Reconnecting" ? "Reconnecting…" : badge
+        live && busy
+          ? "Refreshing…"
+          : connection === "Reconnecting"
+            ? "Reconnecting…"
+            : badge
       }}</button><span v-else class="ml-auto"></span>
     <button
       v-if="signed"
@@ -538,11 +665,22 @@ onUnmounted(() => {
           <X />
         </button>
       </div>
-      <p class="meta">Synthetic articles only. No live Miniflux connection.</p>
+      <p v-if="live" class="meta">Live read-only Reader. {{ freshness }}</p>
+      <p v-else class="meta">
+        Synthetic articles only. No live Miniflux connection.
+      </p>
       <dl class="connection-list">
         <div>
           <dt>Source</dt>
-          <dd>{{ preview ? "Miniflux API mock" : "Sample reader" }}</dd>
+          <dd>
+            {{
+              live
+                ? "Miniflux"
+                : preview
+                  ? "Miniflux API mock"
+                  : "Sample reader"
+            }}
+          </dd>
         </div>
         <div>
           <dt>Mode</dt>
@@ -550,7 +688,15 @@ onUnmounted(() => {
         </div>
         <div>
           <dt>Version</dt>
-          <dd>Live version unverified</dd>
+          <dd>{{ identity?.version ?? "Live version unverified" }}</dd>
+        </div>
+        <div v-if="live">
+          <dt>Account</dt>
+          <dd>{{ identity?.account ?? "Unverified" }}</dd>
+        </div>
+        <div v-if="live">
+          <dt>Counts</dt>
+          <dd>{{ counts?.strategy ?? "Unavailable" }}</dd>
         </div>
         <div>
           <dt>Connection</dt>
@@ -570,7 +716,7 @@ onUnmounted(() => {
       </button>
     </dialog>
     <main>
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-3" :class="{ 'live-toolbar': live }">
         <h1>{{ category?.title || view.name }}</h1>
         <button
           class="ml-auto"
@@ -597,6 +743,10 @@ onUnmounted(() => {
       <p class="feedback" role="status" v-if="slow || notice">
         {{ slow ? "Synchronizing…" : notice }}
       </p>
+      <div v-if="lost" class="feedback lost-anchor" role="status">
+        Article missing from the refreshed results.
+        <button @click="beginning">Return to beginning</button>
+      </div>
       <p v-if="freshness" role="status" class="meta">{{ freshness }}</p>
       <div v-if="error" role="alert">
         {{ error }} <button :disabled="blocked" @click="retry()">Retry</button>
@@ -638,18 +788,41 @@ onUnmounted(() => {
     <dialog
       ref="dialog"
       aria-labelledby="article-title"
-      @cancel="pending && $event.preventDefault()"
-      @close="detail = undefined"
+      class="reading"
+      @cancel="blocked && $event.preventDefault()"
+      @close="closeDetail"
     >
-      <button
-        class="ml-auto"
-        aria-label="Close article"
-        autofocus
-        :disabled="!!pending"
-        @click="dialog?.close()"
-      >
-        <X />
-      </button>
+      <div class="reading-bar flex items-center">
+        <button
+          aria-label="Previous article"
+          title="Previous article (P)"
+          :disabled="blocked || !adjacent(-1)"
+          @click="navigate(-1)"
+        >
+          ‹
+        </button>
+        <button
+          aria-label="Next article"
+          title="Next article (N)"
+          :disabled="blocked || !adjacent(1)"
+          @click="navigate(1)"
+        >
+          ›
+        </button>
+        <span class="meta" role="status" v-if="busy">Loading…</span>
+        <button
+          class="ml-auto"
+          aria-label="Close article"
+          autofocus
+          :disabled="blocked"
+          @click="dialog?.close()"
+        >
+          <X />
+        </button>
+      </div>
+      <p role="alert" v-if="error && detail">
+        {{ error }} <button :disabled="blocked" @click="retry()">Retry</button>
+      </p>
       <template v-if="detail">
         <small>RSS FEED CONTENT</small>
         <ArticleActions
@@ -673,7 +846,11 @@ onUnmounted(() => {
             <dt>Published</dt>
             <dd>{{ localTime(detail.publishedAt) }}</dd>
           </div>
-          <div>
+          <div v-if="live">
+            <dt>Retrieved</dt>
+            <dd>{{ localTime(detail.createdAt) }}</dd>
+          </div>
+          <div v-if="!live || detail.status === 'read' || detail.activity.read">
             <dt>Last read</dt>
             <dd>
               {{
@@ -692,7 +869,16 @@ onUnmounted(() => {
             <dd>{{ localTime(detail.activity.star) }}</dd>
           </div>
         </dl>
-        <p class="my-6">
+        <section v-if="detail.blocks?.length" class="prose">
+          <template v-for="(block, i) in detail.blocks" :key="i">
+            <h3 v-if="block.kind === 'heading'">{{ block.text }}</h3>
+            <blockquote v-else-if="block.kind === 'quote'">
+              {{ block.text }}
+            </blockquote>
+            <p v-else :class="block.kind">{{ block.text }}</p>
+          </template>
+        </section>
+        <p v-else class="my-6">
           {{ detail.contentText || "No feed text available." }}
         </p>
       </template>

@@ -1,4 +1,4 @@
-"""Read-only Miniflux contract. The web app only accepts MockTransport."""
+"""Read-only Miniflux contract. Only the explicitly configured development reader permits HTTPS."""
 
 import asyncio
 import json
@@ -35,7 +35,9 @@ class ReadOnlyMiniflux(ReaderSource):
     preview = True
 
     def __init__(self, endpoint, transport):
-        if not isinstance(transport, httpx.MockTransport):
+        if not isinstance(transport, httpx.MockTransport) and not (
+            isinstance(self, DevelopmentReader) and transport is None
+        ):
             raise TypeError("Only synthetic HTTP transport is enabled")
         self.endpoint = endpoint
         self.transport = transport
@@ -82,6 +84,10 @@ class ReadOnlyMiniflux(ReaderSource):
                     if len(data) + len(chunk) > MAX_BYTES:
                         raise ValueError
                     data.extend(chunk)
+                if self.endpoint.token.encode() in data and isinstance(
+                    self, DevelopmentReader
+                ):
+                    raise ValueError
                 return json.loads(data)
 
     async def get(self, path, **params):
@@ -131,3 +137,35 @@ def offline_source():
         Endpoint("https://preview.invalid", "synthetic"),
         httpx.MockTransport(preview_fixture),
     )
+
+
+class IdentityError(Exception):
+    pass
+
+
+class DevelopmentReader(ReadOnlyMiniflux):
+    """One immutable development credential per process. No write transport."""
+
+    account_id: int | None = None
+
+    async def identify(self):
+        build = await self.get("version")
+        commit = build.get("commit") if isinstance(build, dict) else None
+        if (
+            not isinstance(commit, str)
+            or not 8 <= len(commit) <= 40
+            or not "faecfa2fac61a91f4f69550bb1afd506c4b51749".startswith(commit)
+            or build.get("version") != "2.3.5"
+        ):
+            raise IdentityError("Unsupported Miniflux version")
+        account = await self.get("me")
+        account_id = account.get("id") if isinstance(account, dict) else None
+        if (
+            type(account_id) is not int
+            or account_id <= 0
+            or account.get("username") != "dev"
+            or self.account_id not in (None, account_id)
+        ):
+            raise IdentityError("Miniflux account mismatch")
+        self.account_id = account_id
+        return {"account": "dev", "version": build["version"]}
