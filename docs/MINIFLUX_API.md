@@ -218,3 +218,19 @@ Global starred unread moved from 9 to 10 and back to 9. Final independent checks
 The read-only run made 12 GETs and zero writes. All 74 visible entries across two feeds carried BBC RSS campaign parameters. All 74 produced usable links after filtering. Firefox exercised the arrow, list O and detail O on each feed. Six intercepted tabs matched their intended destinations, with no referrer and no opener. Both sampled articles retained their state. Publisher page availability was not tested.
 
 These records cover the approved development runs only. They grant no personal-account or deployment access.
+
+
+## Phase 2C.6 live audio verification
+
+Miniflux 2.3.5, verified dev account ID 3, entry 6921. The isolated Firefox run used local Kokoro CUDA FP32 and a temporary empty cache. A title and excerpt produced 10.175 seconds of mono PCM16 audio at 24 kHz. Playback advanced, Space paused and resumed it, and force regeneration left the paused version untouched. The next play retrieved the new clip ID. The initial baseline, each operation and the final independent read all showed unread and unstarred. The upstream audit counted 19 GET requests and zero writes. Normal authentication timestamps and server logs may change.
+
+| Operation | Reader worker time |
+|---|---:|
+| First synthesis | 164.2 ms |
+| Cached replay | 20.6 ms |
+| Force regeneration | 123.4 ms |
+| Replacement cache hit | 17.2 ms |
+
+A second check used the permanent Reader gate and existing interactive dev configuration with an isolated cache and GET-only upstream guard. The audio API rejected the unverified session. After identity verification, generation took 135.9 ms and reuse took 11.1 ms. Authenticated WAV byte ranges returned the RIFF header. Four upstream GETs, no writes. Entry 6921 remained unread and unstarred.
+
+These are individual worker timings excluding queue wait, browser startup and polling. They are not end-to-end latency guarantees. No article text, recordings or credentials are included. Regression checks passed for 130 backend tests, 9 frontend unit tests and 12 mocked Firefox tests, including denial after a new login until re-verification, a disabled flag and the wrong account ID.

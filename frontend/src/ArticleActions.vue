@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import {
+  Play,
+  Pause,
+  TriangleAlert,
   Star,
   Check,
   MailOpen,
@@ -10,6 +13,12 @@ import {
 import { localTime, stamp, type Entry } from "./feed";
 import type { Action } from "./useEntryActions";
 const props = defineProps<{
+  audio?: {
+    run: (id: number, force?: boolean) => void;
+    status: Record<number, string>;
+    active?: number;
+    paused: boolean;
+  };
   item: Entry;
   editable: boolean;
   blocked: boolean;
@@ -44,6 +53,20 @@ function history(action: "star" | "status") {
     .map(([name, time]) => name + " " + localTime(time))
     .join("\n");
 }
+function playTitle() {
+  const a = props.audio,
+    id = props.item.id;
+  if (a?.status[id] === "generating") return "Generating narration";
+  if (a?.status[id] === "failed") return "Narration failed - retry";
+  if (a?.status[id] === "outdated") return "Refresh outdated narration";
+  if (a?.active === id)
+    return a.paused ? "Resume narration" : "Pause narration";
+  return a?.status[id] === "cached"
+    ? "Play cached narration"
+    : a?.status[id] === "offline"
+      ? "Play cached narration (freshness unknown)"
+      : "Generate and play narration";
+}
 const actions = ["star", "status"] as const;
 </script>
 <template>
@@ -63,6 +86,33 @@ const actions = ["star", "status"] as const;
       >
     </div>
     <div class="tools">
+      <template v-if="audio">
+        <button
+          class="voice-action"
+          :class="audio.status[item.id]"
+          :disabled="blocked || audio.status[item.id] === 'generating'"
+          :aria-label="playTitle()"
+          :title="playTitle()"
+          @click="audio.run(item.id)"
+        >
+          <LoaderCircle
+            v-if="audio.status[item.id] === 'generating'"
+            class="animate-spin"
+          /><TriangleAlert
+            v-else-if="audio.status[item.id] === 'failed'"
+          /><Pause v-else-if="audio.active === item.id && !audio.paused" /><Play
+            v-else
+          />
+        </button>
+        <button
+          :disabled="blocked || audio.status[item.id] === 'generating'"
+          aria-label="Regenerate narration without playing"
+          title="Regenerate narration without playing (Shift + P)"
+          @click="audio.run(item.id, true)"
+        >
+          <RefreshCw />
+        </button>
+      </template>
       <template v-if="editable">
         <button
           v-for="action in actions"

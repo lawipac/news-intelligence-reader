@@ -1,5 +1,10 @@
 # Architecture and decision record
 
+## Implemented Phase 2C architecture
+
+[Local Kokoro narration](AUDIO.md) supersedes the earlier Azure and MP3 proposals for English audio. The authenticated backend resolves the article and streams private 24 kHz mono PCM16 WAVs. A session must verify dev ID 3 before any live audio access. Synthetic samples use a separate namespace. The model and pronunciation dictionary stay in the standalone service. Continuous listening is deferred to Phase 2D.
+
+
 ## Current landscape (observed/reported)
 Miniflux already aggregates RSS and uses PostgreSQL. The owner previously developed a separate AI Worker using English/Chinese summaries and relevance scores with a scheduled task. Its availability and interface today are unverified. No access to its code or database is required for Phase 1.
 

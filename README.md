@@ -1,5 +1,22 @@
 # News Intelligence Reader
 
+## Phase 2C completed | Local Kokoro narration
+
+The Reader plays a headline and excerpt as one recording. Use the headphones for global preferences, the play icon for narration and the circular arrow to regenerate without starting playback. Audio is enabled locally for the verified Miniflux dev account (ID 3). A separate synthetic launcher is available. New installations default to audio off.
+
+### Phase 2C achievements and checklist
+
+- [x] 2C.1 Connected the Reader backend to standalone loopback Kokoro with enhanced English narration.
+- [x] 2C.2 Added source-isolated SQLite metadata, private WAV storage, range requests and pronunciation-aware reuse.
+- [x] 2C.3 Added a bounded generation queue, duplicate suppression, timeout recovery and safe force regeneration.
+- [x] 2C.4 Added speaker, blending, speed and cache settings, individual playback and Space on focused headlines. Mixed-script narration preserves displayed article text.
+- [x] 2C.5 Verified synthetic playback in Firefox with real local synthesis after mocked testing.
+- [x] 2C.6 Verified live dev playback, regeneration and cache replacement with zero Miniflux writes. Confirmed the permanent account and session gate.
+
+The live Firefox run measured **164.2 ms for generation, 20.6 ms for a cache hit and 123.4 ms for regeneration** inside the Reader worker. [Verification results and benchmark scope](docs/MINIFLUX_API.md#phase-2c6-live-audio-verification) and [setup, storage and rollback](docs/AUDIO.md).
+
+Phase 2D continuous playback and Play All await approval.
+
 ## Phase 1B.3 — Interactive Reader · Completed
 
 All six stages are complete. Miniflux remains authoritative for read and starred state. Interactive access is limited to the approved development account. The repository defaults keep live writes disabled.

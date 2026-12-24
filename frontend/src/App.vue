@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { localTime } from "./feed";
+import AudioPanel from "./AudioPanel.vue";
 import ArticleActions from "./ArticleActions.vue";
 import { useEntryActions } from "./useEntryActions";
 import {
@@ -37,6 +38,8 @@ const views = [
   { id: "all", name: "All articles", icon: Layers },
   { id: "starred", name: "Starred", icon: Star },
 ];
+const audioEnabled = ref(false),
+  audio = ref<InstanceType<typeof AudioPanel>>();
 const live = ref(false);
 const writeMode = ref("");
 const targetId = ref<number>();
@@ -59,7 +62,12 @@ const modeLabel = computed(() =>
         : "Interactive",
 );
 
-type Identity = { account: string; version: string; remaining: number };
+type Identity = {
+  audio?: boolean;
+  account: string;
+  version: string;
+  remaining: number;
+};
 const identity = ref<Identity>();
 let expiry: number | undefined;
 let expiresAt = 0;
@@ -217,6 +225,7 @@ async function auth(action: string) {
   error.value = "";
   try {
     const session = await api<{
+      audio?: boolean;
       editable: boolean;
       writeMode?: string;
       target?: number | null;
@@ -234,6 +243,7 @@ async function auth(action: string) {
       clear();
       return;
     }
+    audioEnabled.value = !!session.audio;
     live.value = session.source === "live";
     if (live.value) expireAfter(session.remaining ?? 28800);
     preview.value = session.source === "preview";
@@ -331,6 +341,7 @@ async function load(append = false, force = false) {
       const info = await read<Identity>("connection");
       if (current !== generation) return;
       identity.value = info;
+      audioEnabled.value = !!info.audio;
       expireAfter(info.remaining);
     }
     const categoryRead = append
@@ -475,23 +486,37 @@ const keys = [
   ["Esc", "Close article or shortcut help"],
 ];
 function key(event: KeyboardEvent) {
-  if (help.value?.open) return;
+  if (help.value?.open || audio.value?.opened()) return;
   if (
     !signed.value ||
     !shortcuts.value ||
     event.altKey ||
     event.ctrlKey ||
     event.metaKey ||
-    event.shiftKey ||
-    event.isComposing ||
-    event.repeat
+    (event.shiftKey && !(audio.value && event.key.toLowerCase() === "p")) ||
+    event.isComposing
   )
     return;
   const target = event.target as HTMLElement;
   if (target.closest("input,textarea,select,[contenteditable]")) return;
   const k = event.key.toLowerCase();
-  if (blocked.value || menu.value || diagnostics.value?.open) return;
   const modal = dialog.value?.open;
+  if (menu.value || diagnostics.value?.open) return;
+  if (
+    k === " " &&
+    audio.value?.active &&
+    (!target.closest("button,a,audio") ||
+      target.closest("article h2 button,.voice-action"))
+  ) {
+    event.preventDefault();
+    if (!event.repeat) audio.value.toggle();
+    return;
+  }
+  if (blocked.value || event.repeat) return;
+  if (!modal && audio.value?.active && k === "escape") {
+    audio.value.stop();
+    return;
+  }
   const index = entries.value.findIndex((e) => e.id === selected.value);
   if (!modal && (k === "j" || k === "k")) {
     event.preventDefault();
@@ -506,6 +531,11 @@ function key(event: KeyboardEvent) {
   }
   const item = modal ? detail.value : entries.value[index];
   if (!item || (!modal && target.closest("nav,header"))) return;
+  if (k === "p" && audio.value && (!modal || event.shiftKey)) {
+    event.preventDefault();
+    void audio.value.run(item.id, event.shiftKey);
+    return;
+  }
   if (k === "enter" && !modal && !target.closest("button,a")) void open(item);
   if (modal && (k === "n" || k === "p")) navigate(k === "n" ? 1 : -1);
   if (canEdit(item) && (k === "s" || k === "m")) {
@@ -560,6 +590,12 @@ onUnmounted(() => {
       <Menu />
     </button>
     <Newspaper class="brand" /><strong>News Intelligence Reader</strong>
+    <AudioPanel
+      v-if="signed && audioEnabled"
+      ref="audio"
+      :items="entries"
+      :api="api"
+    />
     <button
       v-if="signed"
       class="badge ml-auto"
@@ -696,7 +732,18 @@ onUnmounted(() => {
         M and S are unavailable in read-only mode.
       </p>
       <dl>
-        <div v-for="[keyName, action] in keys" :key="keyName">
+        <div
+          v-for="[keyName, action] in audioEnabled
+            ? [
+                ...keys,
+                ['P (list)', 'Play or pause narration'],
+                ['Shift + P', 'Regenerate narration'],
+                ['Space', 'Pause or resume on a focused headline or page'],
+                ['Esc (list)', 'Stop narration'],
+              ]
+            : keys"
+          :key="keyName"
+        >
           <dt>
             <kbd>{{ keyName }}</kbd>
           </dt>
@@ -846,6 +893,7 @@ onUnmounted(() => {
         @click="selected = item.id"
       >
         <ArticleActions
+          :audio="audio"
           :item="item"
           :editable="canEdit(item)"
           :blocked="blocked"
@@ -910,6 +958,7 @@ onUnmounted(() => {
       <template v-if="detail">
         <small>RSS FEED CONTENT</small>
         <ArticleActions
+          :audio="audio"
           :item="detail"
           :editable="canEdit(detail)"
           :blocked="blocked"

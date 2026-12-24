@@ -1,6 +1,6 @@
 # Roadmap and stage gates
 
-Phase 1B.3A through 1B.3F are complete. See the [completion checklist](../README.md#phase-1b3-completion-checklist) and [live results](MINIFLUX_API.md#phase-1b3-live-verification). Phase 2 requires a separate decision.
+Phase 1B.3A through 1B.3F are complete. See the [completion checklist](../README.md#phase-1b3-completion-checklist) and [live results](MINIFLUX_API.md#phase-1b3-live-verification). Phase 2C.1-2C.6 are complete. [Local Kokoro audio](AUDIO.md) is enabled for verified dev ID 3. Phase 2D awaits approval.
 
 Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-completion-checklist) and [live verification results](MINIFLUX_API.md#live-verification-results). Phase 1B.2C is complete. See the [Reader checklist](../README.md#phase-1b2c-completion-checklist).
 
@@ -18,7 +18,10 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | Completed 1B.3D | Interactive dev use | Enabled for the approved dev account only. |
 | Completed 1B.3E | Interactive performance | [Live benchmark passed](MINIFLUX_API.md#phase-1b3e-performance-benchmark). Confirmed restoration. |
 | Completed 1B.3F | Original article links and O shortcut | Mock and read-only dev checks passed on both feeds. |
-| 2: English audio | Provider abstraction, cached MP3, player and continuous queue | Confirm provider, budget, terms/data flow, secret handling; mocked tests; optional limited paid sample. |
+| 2A-2B | Standalone Kokoro Voice Studio and Narration Lab | Implemented locally. Listening preferences remain adjustable. |
+| 2C.1-2C.5 | Authenticated single-article narration, native WAV caching and regeneration | Passed mocked tests and local Kokoro sample verification. |
+| 2C.6 | Limited live dev-account verification | Completed with owner approval. [Live results and benchmarks](MINIFLUX_API.md#phase-2c6-live-audio-verification). Permanent dev gate verified. |
+| 2D-2F | Continuous playback, background preparation and acceptance | Future approval required. |
 | 3: bilingual | Translation cache, language toggles, paired title/excerpt and independent voices | Confirm translation provider, target language and sequencing; review cache economics and failure behavior. |
 | 4: intelligence | Read-only adapter to existing AI Worker output, relevance filters and summary view | Confirm whether worker is still active, API/export contract and data ownership; no worker changes without separate approval. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |

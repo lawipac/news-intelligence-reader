@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import config, history, write_policy
+from . import audio, config, history, write_policy
 from . import entry_service as service
 from . import miniflux as mf
 from .live_miniflux import DevelopmentReader, IdentityError, offline_source
@@ -55,9 +55,46 @@ def writable():
     )
 
 
+def dev_audio_configured():
+    return (
+        type(source) is DevelopmentReader
+        and source.endpoint.origin.rstrip("/") == "https://news.lawipac.com"
+        and os.getenv("MINIFLUX_EXPECTED_USERNAME") == "dev"
+        and os.getenv("MINIFLUX_EXPECTED_USER_ID") == "3"
+        and config.flag("READER_DEV_AUDIO", "false")
+        and (
+            writer is None
+            or (
+                writer.reader is source
+                and writer.policy.mode == "interactive"
+                and writer.policy.account == 3
+            )
+        )
+    )
+
+
+def audio_allowed():
+    return config.flag("READER_TTS_ENABLED", "false") and (
+        type(source) is mf.SampleReader
+        or (dev_audio_configured() and source.account_id == 3)
+    )
+
+
+def current_audio():
+    service = getattr(app.state, "audio", None)
+    if not audio_allowed() or service is None or app.state.audio_source is not source:
+        raise HTTPException(404, "Audio disabled")
+    return service
+
+
 def session_info():
     return {
         "authenticated": True,
+        **(
+            {"audio": True}
+            if type(source) is mf.SampleReader and audio_allowed()
+            else {}
+        ),
         "editable": writable(),
         **(
             {"writeMode": writer.policy.mode, "target": writer.policy.target}
@@ -77,9 +114,15 @@ writes = deque()
 
 @asynccontextmanager
 async def lifespan(app):
+    app.state.audio_source = source
+    app.state.audio = (
+        audio.Audio() if type(source) is mf.SampleReader and audio_allowed() else None
+    )
     try:
         yield
     finally:
+        if app.state.audio:
+            await app.state.audio.close()
         if writer:
             await writer.drain()
         if source.preview:
@@ -221,6 +264,12 @@ async def connection(request: Request):
     verified.discard(key)
     info = await upstream(writer.identify if writer else source.identify)
     owner(request)
+    if audio_allowed():
+        if app.state.audio is None:
+            app.state.audio = audio.Audio(dev=True)
+            app.state.audio_source = source
+        current_audio()
+        info = {**info, "audio": True}
     verified.add(key)
     return {**info, "remaining": max(0, int(sessions.get(key, 0) - clock()))}
 
@@ -291,6 +340,8 @@ async def entries(
         )
     elif not source.preview:
         page.historyAvailable = await asyncio.to_thread(attach_history, page.items)
+    if audio_allowed():
+        current_audio().remember(page.items)
     return page
 
 
@@ -305,6 +356,8 @@ async def detail(request: Request, entry_id: int):
         )
     elif not source.preview:
         item.historyAvailable = await asyncio.to_thread(attach_history, [item])
+    if audio_allowed():
+        current_audio().remember([item])
     return item
 
 
@@ -398,6 +451,13 @@ async def star(
     return await service.run(entry_id, "starred", data.starred)
 
 
+async def authorize_audio(request: Request):
+    if isinstance(source, DevelopmentReader) and owner(request) not in verified:
+        raise HTTPException(403, "Verify connection first")
+    current_audio()
+
+
+api.include_router(audio.routes(current_audio), dependencies=[Depends(authorize_audio)])
 app.include_router(api)
 app.mount(
     "/", StaticFiles(directory=root / "frontend/dist", html=True, check_dir=False)

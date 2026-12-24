@@ -15,6 +15,8 @@ writes = "--writes" in sys.argv or interactive
 development = "--development" in sys.argv
 preview = "--preview" in sys.argv
 os.environ.update(
+    READER_TTS_ENABLED=str(sys.argv[1:] == ["--kokoro"]),
+    READER_KOKORO_BASE_URL="http://127.0.0.1:8880",
     READER_WRITE_MODE="disabled",
     READER_WRITE_TEST_ENTRY_ID="",
     READER_ENABLE_LIVE_READS="false",
@@ -58,6 +60,8 @@ uvicorn.run(
     if development
     else 8082
     if preview
+    else 8082
+    if sys.argv[1:] == ["--kokoro"]
     else 8081,
     access_log=False,
 )
