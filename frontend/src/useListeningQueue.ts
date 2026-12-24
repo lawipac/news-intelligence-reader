@@ -13,7 +13,13 @@ type Saved = {
   listened: number;
   complete: boolean;
 };
-type Session = { queue?: Saved; gap: number; limit: number; reverse: boolean };
+type Session = {
+  queue?: Saved;
+  gap: number;
+  lookahead?: number;
+  limit: number;
+  reverse: boolean;
+};
 export function unique(rows: Track[], limit: number) {
   const seen = new Set<number>();
   return rows
@@ -30,6 +36,7 @@ export function useListeningQueue(p: Inputs) {
     position = ref(0),
     listened = ref(0),
     complete = ref(false);
+  const lookahead = ref(5);
   const gap = ref(1200),
     limit = ref(500),
     reverse = ref(false),
@@ -55,6 +62,7 @@ export function useListeningQueue(p: Inputs) {
     try {
       const s = await p.api<Session>("listening/session");
       if (disposed || changed) return;
+      lookahead.value = s.lookahead ?? 5;
       gap.value = s.gap;
       limit.value = s.limit;
       reverse.value = s.reverse;
@@ -144,6 +152,7 @@ export function useListeningQueue(p: Inputs) {
     track,
     summary,
     gap,
+    lookahead,
     limit,
     reverse,
     recover,

@@ -1,6 +1,6 @@
 import { nextTick, computed, onUnmounted, reactive, ref, watch } from "vue";
 import { useListeningQueue, unique, type Track } from "./useListeningQueue";
-import { useNarration, type Inputs, type Job } from "./useNarration";
+import { useNarration, type Inputs } from "./useNarration";
 export function clock(seconds: number) {
   const n = Math.max(0, Math.floor(seconds || 0));
   return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
@@ -43,7 +43,7 @@ export function useAudioPlayer(p: Inputs) {
     lastSave = 0,
     clip = "",
     closed = false;
-  let ahead: { id: number; job: Job } | undefined;
+  const ahead = new Map<number, string>();
   function playback() {
     const a = player.value;
     if (!a) return;
@@ -147,7 +147,7 @@ export function useAudioPlayer(p: Inputs) {
       tick = 0;
     }
   }
-  function release() {
+  function release(nextId?: number) {
     version++;
     account();
     clearTimeout(timer);
@@ -168,7 +168,7 @@ export function useAudioPlayer(p: Inputs) {
     active.value = undefined;
     duration.value = 0;
     clip = "";
-    ahead = undefined;
+    if (!nextId || preparing.value !== nextId) n.withdraw();
     preparing.value = undefined;
   }
   function stop() {
@@ -237,32 +237,34 @@ export function useAudioPlayer(p: Inputs) {
     else q.persist();
   }
   async function prepare() {
-    const row = q.rows[q.index + 1];
-    if (
-      !row ||
-      phase.value !== "playing" ||
-      preparing.value ||
-      ahead?.id === row.id
-    )
-      return;
+    if (phase.value !== "playing" || preparing.value) return;
     const token = version;
-    preparing.value = row.id;
-    try {
-      await q.resolve(row);
-      if (
-        token !== version ||
-        phase.value !== "playing" ||
-        q.rows[q.index + 1]?.id !== row.id
-      )
-        return;
-      const job = await n.generate(row.id, "prepare");
-      if (token === version && q.rows[q.index + 1]?.id === row.id)
-        ahead = { id: row.id, job };
-    } catch {
-      if (token === version)
-        q.warning = "Preparation deferred. Will check again at playback.";
-    } finally {
-      if (token === version) preparing.value = undefined;
+    const upcoming = () => q.rows.slice(q.index + 1, q.index + 1 + q.lookahead);
+    for (const id of ahead.keys())
+      if (!upcoming().some((r) => r.id === id)) ahead.delete(id);
+    const seen = new Set<number>();
+    while (token === version && phase.value === "playing") {
+      const row = upcoming().find((r) => !ahead.has(r.id) && !seen.has(r.id));
+      if (!row) break;
+      seen.add(row.id);
+      preparing.value = row.id;
+      try {
+        await q.resolve(row);
+        if (
+          token !== version ||
+          phase.value !== "playing" ||
+          !upcoming().includes(row)
+        )
+          continue;
+        const job = await n.generate(row.id, "prepare");
+        if (token === version) ahead.set(row.id, job.clip);
+      } catch {
+        if (token === version && phase.value === "playing")
+          q.warning = "Preparation deferred. Will check again at playback.";
+        break;
+      } finally {
+        if (token === version) preparing.value = undefined;
+      }
     }
   }
   async function playMedia(a: HTMLAudioElement, token: number) {
@@ -275,16 +277,11 @@ export function useAudioPlayer(p: Inputs) {
       }
     }
   }
-  async function start(
-    id: number,
-    offset = 0,
-    previous?: string,
-    repair = false,
-  ) {
+  async function start(id: number, offset = 0, previous?: string) {
     const row = q.rows.find((r) => r.id === id);
     if (!row || closed) return;
-    const prepared = ahead?.id === id ? ahead.job : undefined;
-    release();
+    ahead.delete(id);
+    release(id);
     const token = version;
     q.complete = false;
     if (q.recover && !queueView) queueView = viewKey();
@@ -303,9 +300,7 @@ export function useAudioPlayer(p: Inputs) {
       if (token !== version) return;
       const job = previous
         ? { clip: previous, offline: false, fallback: false }
-        : repair
-          ? await n.generate(id, "regenerate")
-          : prepared || (await n.generate(id));
+        : await n.generate(id);
       if (token !== version) return;
       const a = player.value;
       if (!a) return;
@@ -350,6 +345,7 @@ export function useAudioPlayer(p: Inputs) {
         account();
         q.position = a.currentTime;
         phase.value = "paused";
+        n.withdraw();
         q.persist();
       };
       a.onended = () => {
@@ -362,10 +358,6 @@ export function useAudioPlayer(p: Inputs) {
       };
       a.onerror = () => {
         if (token !== version || !a.error) return;
-        if (!repair && a.error.code === 3) {
-          void start(id, 0, undefined, true);
-          return;
-        }
         failed(
           Object.assign(Error("Audio stream failed. Retry or skip."), {
             individual: a.error.code === 3,
@@ -375,6 +367,19 @@ export function useAudioPlayer(p: Inputs) {
       a.src = "/api/audio/" + clip;
       playback();
       lease = window.setInterval(() => {
+        if (phase.value === "playing") {
+          for (const r of q.rows.slice(
+            q.index + 1,
+            q.index + 1 + q.lookahead,
+          )) {
+            const uid = ahead.get(r.id);
+            if (uid)
+              void p
+                .api("audio/" + uid + "/keep", {})
+                .catch(() => ahead.delete(r.id));
+          }
+          void prepare();
+        }
         void p.api("audio/" + clip + "/keep", {}).catch(() => {
           if (token === version) q.warning = "Unable to renew audio lease.";
         });
@@ -455,6 +460,8 @@ export function useAudioPlayer(p: Inputs) {
   }
   function remove(id: number) {
     if (id === q.current) return;
+    if (preparing.value === id) n.withdraw();
+    ahead.delete(id);
     q.rows = q.rows.filter((r) => r.id !== id);
     q.persist();
     void prepare();
@@ -464,7 +471,7 @@ export function useAudioPlayer(p: Inputs) {
       if (n.status[id] === "generating") return;
       n.notice = "Regenerating…";
       n.previous = undefined;
-      if (ahead?.id === id) ahead = undefined;
+      ahead.delete(id);
       try {
         await n.generate(id, "regenerate");
         n.notice = "Narration regenerated.";
@@ -512,6 +519,7 @@ export function useAudioPlayer(p: Inputs) {
   }
   function replace(list: Track[]) {
     proposal.value = undefined;
+    ahead.clear();
     q.rows = list;
     q.drawer = false;
     q.listened = 0;
@@ -543,7 +551,8 @@ export function useAudioPlayer(p: Inputs) {
     replace(q.rows.map((r) => ({ ...r, state: "waiting" })));
   }
   function changed() {
-    ahead = undefined;
+    ahead.clear();
+    void prepare();
     void n.refresh();
   }
   function pageSave() {

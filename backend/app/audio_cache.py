@@ -5,7 +5,9 @@ import io
 import json
 import os
 import re
+import shutil
 import sqlite3
+import threading
 import time
 import unicodedata
 import uuid
@@ -27,7 +29,7 @@ class Preferences(BaseModel, extra="forbid"):
     enhanced: bool = True
     headline: bool = False
     gb: int = Field(10, ge=1, le=100)
-    days: int = Field(30, ge=1, le=365)
+    lookahead: int = Field(5, ge=1, le=20)
 
 
 def digest(data):
@@ -51,6 +53,10 @@ def spoken_text(text):
     return clean if any(c.isalnum() for c in clean) else ""
 
 
+def signature(article, headline):
+    return f"en:{'headline' if headline else 'briefing'}:{article}"
+
+
 def briefing(item, p):
     title = spoken_text(item.title)
     excerpt = spoken_text(item.excerpt)
@@ -69,12 +75,12 @@ def briefing(item, p):
     elif excerpt and not p.headline:
         text += ("" if title.endswith((".", "?", "!", "…")) else ".") + "\n" + excerpt
     payload = p.model_dump(
-        exclude={"gb", "days", "headline", "gap_ms", "reverse", "queue_limit"}
+        include={"voice", "mix", "weight", "speed", "pause_ms", "enhanced"}
     )
     if not p.mix:
         payload["weight"] = 0.5
     payload["input"] = text
-    key = digest(json.dumps([item.id, p.headline, payload], sort_keys=True).encode())
+    key = signature(item.id, p.headline)
     return key, payload, fallback
 
 
@@ -109,11 +115,18 @@ class Cache:
         checksum TEXT, bytes INTEGER, duration REAL, created REAL, used REAL,
         active INTEGER, settings TEXT, source TEXT);
         CREATE UNIQUE INDEX IF NOT EXISTS current ON clips(signature) WHERE active=1;
+        CREATE INDEX IF NOT EXISTS by_article ON clips(article,active,created);
+        CREATE INDEX IF NOT EXISTS by_use ON clips(active,used);
         CREATE TABLE IF NOT EXISTS listening(id INTEGER PRIMARY KEY,saved REAL,value TEXT);
         CREATE TABLE IF NOT EXISTS prefs(id INTEGER PRIMARY KEY, value TEXT);
         """)
         row = self.db.execute("SELECT value FROM prefs WHERE id=1").fetchone()
-        self.p = Preferences.model_validate_json(row[0]) if row else Preferences()
+        prefs = json.loads(row[0]) if row else {}
+        prefs.pop("days", None)
+        self.p = Preferences(**prefs)
+        self.checked = {}
+        self.lock = threading.Lock()
+        self.protected = set()
         self.leases = {}
         for file in self.folder.iterdir():
             if (
@@ -143,18 +156,57 @@ class Cache:
     def path(self, row):
         return self.folder / (row["id"] + ".wav")
 
+    def adopt(self, item):
+        # Reconstruct the original signature when the original text is available.
+        legacy = self.db.execute(
+            "SELECT * FROM clips WHERE article=? AND active=1 AND signature NOT LIKE 'en:%' ORDER BY created DESC",
+            (item.id,),
+        ).fetchall()
+        for row in legacy:
+            mode = False
+            for headline in (False, True):
+                _, q, _ = briefing(
+                    item, Preferences(headline=headline, **json.loads(row["settings"]))
+                )
+                if (
+                    digest(json.dumps([item.id, headline, q], sort_keys=True).encode())
+                    == row["signature"]
+                ):
+                    mode = headline
+                    break
+            with self.db:
+                self.db.execute(
+                    "UPDATE OR IGNORE clips SET signature=? WHERE id=?",
+                    (signature(item.id, mode), row["id"]),
+                )
+
     def valid(self, row):
+        if not row:
+            return False
         try:
-            return bool(
-                row
-                and self.path(row).stat().st_size == row["bytes"]
-                and digest(self.path(row).read_bytes()) == row["checksum"]
-            )
+            path = self.path(row)
+            stat = path.stat()
+            if stat.st_size != row["bytes"]:
+                return False
+            stamp = (stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, row["checksum"])
+            now = time.monotonic()
+            with self.lock:
+                old, expires = self.checked.get(row["id"], (None, 0))
+                if old == stamp and expires > now:
+                    return True
+            if digest(path.read_bytes()) != row["checksum"]:
+                return False
+            with self.lock:
+                if len(self.checked) >= 2048:
+                    self.checked.pop(next(iter(self.checked)))
+                self.checked[row["id"]] = (stamp, now + 300)
+            return True
         except OSError:
             return False
 
-    def pin(self, key):
-        self.leases[key] = time.monotonic() + 120
+    def pin(self, key, lease=True):
+        if lease:
+            self.leases[key] = time.monotonic() + 120
         with self.db:
             self.db.execute("UPDATE clips SET used=? WHERE id=?", (time.time(), key))
 
@@ -166,19 +218,25 @@ class Cache:
 
     def prune(self, clear=False, reserve=0, protect=None):
         size = self.stats()["bytes"] + reserve
+        limit = self.p.gb * 10**9
+        free = shutil.disk_usage(self.folder).free
+        target = int(limit * 0.85) if size >= limit * 0.95 else limit
         now = time.monotonic()
         self.leases = {k: v for k, v in self.leases.items() if v > now}
-        for row in self.db.execute(
+        pressure = clear or size > target or free < 5_000_000_000
+        sql = (
             "SELECT * FROM clips ORDER BY active,used"
-        ).fetchall():
-            if row["id"] in self.leases or row["signature"] == protect:
-                continue
+            if pressure
+            else "SELECT * FROM clips WHERE active=0"
+        )
+        for row in self.db.execute(sql).fetchall():
             if (
-                not clear
-                and row["active"]
-                and row["used"] > time.time() - 86400 * self.p.days
-                and size <= self.p.gb * 10**9
+                row["id"] in self.leases
+                or row["signature"] == protect
+                or row["signature"] in self.protected
             ):
+                continue
+            if not clear and row["active"] and size <= target and free >= 5_000_000_000:
                 continue
             try:
                 self.path(row).unlink(missing_ok=True)
@@ -187,7 +245,8 @@ class Cache:
             with self.db:
                 self.db.execute("DELETE FROM clips WHERE id=?", (row["id"],))
             size -= row["bytes"]
-        if reserve and size > self.p.gb * 10**9:
+            free += row["bytes"]
+        if reserve and (size > limit or free < 5_000_000_000):
             raise OSError("Cache busy")
 
     def publish(self, article, key, q, identity, revision, data):

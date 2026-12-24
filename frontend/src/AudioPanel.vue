@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreparationManager from "./PreparationManager.vue";
 import { ref, watch, computed } from "vue";
 import {
   Headphones,
@@ -14,7 +15,8 @@ import {
 } from "@lucide/vue";
 import { useAudioPlayer, clock } from "./useAudioPlayer";
 import type { Inputs } from "./useNarration";
-const props = defineProps<Inputs>();
+const props = defineProps<Inputs & { sample: boolean }>();
+const managerRef = ref<InstanceType<typeof PreparationManager>>();
 const {
   q,
   n,
@@ -79,6 +81,7 @@ function trim() {
 function shortcut(key: string, shift: boolean) {
   if (key === "escape") return dismiss();
   if (shift && key === " ") void all();
+  else if (shift && key === "x" && q.rows.length) clear();
   else if (shift && key === "j" && q.current) step(1);
   else if (shift && key === "k" && q.current) step(-1);
   else if (key === "q" && shift && props.selected) add(props.selected);
@@ -100,7 +103,7 @@ type Pref = {
   pause_ms: number;
   enhanced: boolean;
   headline: boolean;
-  days: number;
+  lookahead: number;
   gb: number;
 };
 type Stats = { bytes: number; limit: number; count: number };
@@ -129,6 +132,7 @@ async function save() {
   try {
     await props.api("audio/preferences", prefs.value, "PUT");
     if (prefs.value) {
+      q.lookahead = prefs.value.lookahead;
       q.gap = prefs.value.gap_ms;
       q.reverse = prefs.value.reverse;
       q.limit = prefs.value.queue_limit;
@@ -149,9 +153,11 @@ async function clearCache() {
   }
 }
 defineExpose({
+  manager: () => managerRef.value?.show(),
   phase,
   run,
   status: n.status,
+  details: n.details,
   active,
   paused,
   toggle,
@@ -162,14 +168,26 @@ defineExpose({
   shortcut,
   preparing,
   collecting,
-  opened: () => dialog.value?.open || choice.value?.open,
+  opened: () =>
+    managerRef.value?.opened() || dialog.value?.open || choice.value?.open,
 });
 </script>
 <template>
   <button title="Audio settings" aria-label="Audio settings" @click="settings">
     <Headphones />
   </button>
-  <Teleport to="body">
+  <Teleport to="body"
+    ><PreparationManager
+      :sample="sample"
+      ref="managerRef"
+      :api="api"
+      :collect="q.collect"
+      :queue="q.rows"
+      :items="items"
+      :category="category"
+      :selected="selected"
+      @update="n.refresh"
+    />
     <dialog ref="dialog" class="audio-options" aria-label="Audio settings">
       <div class="flex justify-between">
         <h2>Audio settings</h2>
@@ -297,16 +315,16 @@ defineExpose({
             v-model.number="prefs.gb"
         /></label>
         <label
-          >Retention (days)<input
+          >Prepare ahead (articles)<input
             type="number"
             required
             min="1"
-            max="365"
-            v-model.number="prefs.days"
+            max="20"
+            v-model.number="prefs.lookahead"
         /></label>
         <p v-if="stats" class="meta">
-          {{ stats.count }} files · {{ (stats.bytes / 1e6).toFixed(2) }} MB ·
-          playing and recently accessed recordings protected
+          {{ stats.count }} files · {{ (stats.bytes / 1e6).toFixed(2) }} MB · No
+          age expiry. Voice changes apply to missing audio only.
         </p>
         <div class="flex justify-between">
           <button type="button" @click="clearCache">Clear cache</button
@@ -343,6 +361,7 @@ defineExpose({
         >
           <button
             class="jump"
+            :title="n.details[row.id]"
             :aria-current="row.id === q.current ? 'true' : undefined"
             @click="jump(row.id)"
           >
@@ -353,7 +372,8 @@ defineExpose({
                   ? phase
                   : row.id === preparing
                     ? "preparing"
-                    : row.state
+                    : row.state +
+                      (n.status[row.id] === "cached" ? " · ready" : "")
               }}</small
             >{{
               row.title ||
@@ -372,7 +392,13 @@ defineExpose({
       </ol>
       <div class="flex justify-between">
         <button @click="trim">Clear completed</button
-        ><button @click="clear"><Trash2 /> Clear queue</button>
+        ><button
+          title="Clear queue (Shift + X)"
+          aria-keyshortcuts="Shift+X"
+          @click="clear"
+        >
+          <Trash2 /> Clear queue
+        </button>
       </div>
     </aside>
     <section v-if="shown" class="listen-bar" aria-label="Listening player">

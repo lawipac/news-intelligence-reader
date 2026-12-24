@@ -22,7 +22,24 @@ test("measure cached controls with synthetic local speech", async ({
   await expect(page.locator(".listen-message")).toContainText(
     "Narration regenerated.",
   );
-  for (let i = 0; i < 3; i++) {
+  const headers = { origin, "x-reader": "1" };
+  const rows = (await (await page.request.get("/api/entries")).json()).items;
+  for (let i = 0; i < 4; i++) {
+    if (i === 3) {
+      const ids = rows.slice(12, 29).map((r: { id: number }) => r.id);
+      const started = await page.request.post("/api/preparation", {
+        headers,
+        data: { ids },
+      });
+      expect(started.ok()).toBeTruthy();
+      await expect
+        .poll(
+          async () =>
+            (await (await page.request.get("/api/preparation")).json())
+              .batches[0].ready,
+        )
+        .toBeGreaterThan(0);
+    }
     const measured: number[] = [];
     for (const [event, locator] of [
       ["playing", first.locator(".voice-action")],
@@ -50,7 +67,22 @@ test("measure cached controls with synthetic local speech", async ({
       await expect(audio).toHaveAttribute("data-elapsed", /^[0-9]+$/);
       measured.push(Number(await audio.getAttribute("data-elapsed")));
     }
-    console.log("Firefox control times ms", measured);
+    console.log(
+      i === 3 ? "Under load ms" : "Firefox control times ms",
+      measured,
+    );
+    if (i === 3) {
+      const b = (await (await page.request.get("/api/preparation")).json())
+        .batches[0];
+      expect(b.state).toBe("running");
+      expect(
+        (
+          await page.request.post("/api/preparation/" + b.id + "/cancel", {
+            headers,
+          })
+        ).ok(),
+      ).toBeTruthy();
+    }
     expect(await audio.evaluate((a: HTMLAudioElement) => a.paused)).toBeFalsy();
     await page.getByRole("button", { name: "Stop narration" }).click();
   }

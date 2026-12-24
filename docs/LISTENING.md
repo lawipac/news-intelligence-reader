@@ -16,8 +16,8 @@ Open [sample Reader](http://127.0.0.1:8081/). The sample launcher uses the exist
 - Use the article queue menu to append or play next. Jumping by ID preserves order even when the display changes. Choosing Play All again offers replace, append without duplicates or cancel.
 - The bottom player controls pause, resume, stop, previous, next, seeking, volume and global playback speed. Stop retains progress. Clear queue discards it. Completion stops automatically and offers replay or retry of failed items.
 - The drawer exposes per-item state, jump, remove, clear completed and clear queue. Smart follow lets you scroll away during the current recording. It resumes on the next article, or immediately when you use Locate. Off disables automatic following. The player reserves room for its actual height and keeps the headline visible if the article is taller than the remaining space. A different category stays open. Locate can load more pages or show the item in the drawer if absent.
-- The default additional pause is 1,200 ms, adjustable between 0 and 10,000 ms. Only the next item is prepared and only while playing. Explicit synthesis already in progress takes precedence. In-flight work may populate the cache after Stop but must never start playback.
-- Listening never marks an item read or changes its star. Force regeneration preserves current playback. Network and provider failures pause the queue. Individual unavailable items are reported and skipped, with a pause after three consecutive failures. A decoding failure gets one regeneration attempt.
+- The default additional pause is 1,200 ms, adjustable between 0 and 10,000 ms. While playing, the Reader prepares up to five upcoming articles by default. Change this to 1–20 in Audio settings. See [background preparation](PREPARATION.md). Explicit synthesis already in progress takes precedence. In-flight work may populate the cache after Stop but must never start playback.
+- Listening never marks an item read or changes its star. Force regeneration preserves current playback. Network and provider failures pause the queue. Individual unavailable items are reported and skipped, with a pause after three consecutive failures. If a recording cannot be decoded, retry or explicitly regenerate it. A missing or checksum-invalid file can be rebuilt on demand.
 
 | Shortcut | Action |
 |---|---|
@@ -26,6 +26,7 @@ Open [sample Reader](http://127.0.0.1:8081/). The sample launcher uses the exist
 | Shift+J / Shift+K | Next / previous queued article |
 | Right / Left | Seek forward / back five seconds |
 | Q / Shift+Q | Toggle drawer / append focused item |
+| Shift+X | Stop playback and clear the queue and saved position |
 | L | Locate |
 | Esc | Close a dialog or drawer before stopping |
 | P / Shift+P | Play focused headline / regenerate |

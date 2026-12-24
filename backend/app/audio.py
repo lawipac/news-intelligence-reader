@@ -1,6 +1,7 @@
 """Authenticated local narration of server-resolved samples or verified dev entries."""
 
 import asyncio
+import json
 import os
 import re
 import sqlite3
@@ -14,7 +15,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from . import history
-from .audio_cache import Cache, Preferences, briefing
+from .audio_cache import Cache, Preferences, briefing, signature
+from .dispatch import Dispatcher
+from .preparation import Preparation, preparation_routes
 
 
 class Batch(BaseModel):
@@ -41,11 +44,18 @@ class Audio:
         self.cache = Cache(history.database().parent, dev=dev)
         self.jobs = {}
         self.pending = {}
-        self.worker = asyncio.Lock()
+        self.worker = Dispatcher()
+        self.guards = {}
+        self.validation = asyncio.Semaphore(4)
+        self.rev = None
+        self.rev_until = 0
+        self.backoff = 0
+        self.preparation = Preparation(self)
         self.items = {}
         self.last_prune = 0
 
     async def close(self):
+        await self.preparation.close()
         tasks = list(self.pending.values())
         for task in tasks:
             task.cancel()
@@ -55,6 +65,8 @@ class Audio:
 
     def remember(self, items):
         for item in items:
+            if item.id not in self.items:
+                self.cache.adopt(item)
             self.items[item.id] = item
 
     async def info(self, path):
@@ -88,46 +100,53 @@ class Audio:
                 data.extend(chunk)
             return identity, bytes(data)
 
+    async def valid(self, row):
+        if not row:
+            return False
+        async with self.validation:
+            return await asyncio.to_thread(self.cache.valid, row)
+
     async def work(self, job, article, key, q, force):
         c = self.cache
+        start = time.perf_counter()
+        c.protected.add(key)
         try:
-            async with self.worker:
-                start = time.perf_counter()
+            old = c.lookup(key)
+            if await self.valid(old):
+                job["previous"] = old["id"]
+                if not force:
+                    job.update(state="ready", clip=old["id"], hit=True)
+                    c.pin(old["id"], job["priority"] <= 2)
+                    return
+            if not re.search("[a-zA-Z]", q["input"]) or len(q["input"]) > 6500:
+                job.update(
+                    state="failed",
+                    error="No English text available or too long. Try headline only.",
+                )
+                return
+            async with self.worker.slot(job):
+                if job["priority"] >= 3 and not any(
+                    check() for check in self.guards.get(job["id"], [lambda: True])
+                ):
+                    job.update(state="withdrawn")
+                    return
                 job["state"] = "generating"
+                self.worker.record("wait", start)
                 async with asyncio.timeout(self.timeout):
-                    rev = await self.revision()
-                    old = c.lookup(key)
-                    if c.valid(old):
-                        job["previous"] = old["id"]
-                        c.pin(old["id"])
-                        if not force:
-                            same = not rev or rev == old["revision"]
-                            if not same and q["enhanced"]:
-                                r = await self.http.post(
-                                    "/v1/narration/preview", json=q
-                                )
-                                r.raise_for_status()
-                                same = r.json()["identity"] == old["identity"]
-                                if same:
-                                    with c.db:
-                                        c.db.execute(
-                                            "UPDATE clips SET revision=? WHERE id=?",
-                                            (rev, old["id"]),
-                                        )
-                            if same:
-                                job.update(
-                                    state="ready",
-                                    clip=old["id"],
-                                    hit=True,
-                                    offline=not rev,
-                                )
-                                c.pin(old["id"])
-                                return
-                    if not rev:
+                    if time.monotonic() < self.backoff and job["priority"] >= 2:
                         raise ConnectionError
+                    if time.monotonic() >= self.rev_until:
+                        self.rev = await self.revision()
+                        if not self.rev:
+                            self.backoff = time.monotonic() + 30
+                            raise ConnectionError
+                        self.rev_until = time.monotonic() + 5
+                    render_start = time.perf_counter()
                     identity, data = await self.render(q)
-                    uid = c.publish(article, key, q, identity, rev, data)
-                    if not force:
+                    self.backoff = 0
+                    self.worker.record("synthesis", render_start)
+                    uid = c.publish(article, key, q, identity, self.rev, data)
+                    if job["priority"] <= 2:
                         c.pin(uid)
                     job.update(state="ready", clip=uid, hit=False)
         except (
@@ -141,6 +160,13 @@ class Audio:
             TypeError,
             ValueError,
         ) as exc:
+            # Only definite connection failures before submission are retryable.
+            if isinstance(
+                exc, (httpx.ConnectError, httpx.ConnectTimeout, ConnectionError)
+            ):
+                job["retryable"] = True
+                if self.backoff <= time.monotonic():
+                    self.backoff = time.monotonic() + 30
             job.update(
                 state="failed",
                 unavailable=isinstance(
@@ -152,15 +178,22 @@ class Audio:
                 else "Narration unavailable. Check Kokoro and retry.",
             )
         finally:
+            self.guards.pop(job["id"], None)
+            c.protected.discard(key)
             if job["state"] in ("ready", "failed"):
+                self.worker.record("hit" if job.get("hit") else job["state"], start)
                 job["ms"] = round((time.perf_counter() - start) * 1000, 1)
             self.pending.pop(key, None)
 
-    def submit(self, item, force):
+    def submit(self, item, force, priority=None):
+        if priority is None:
+            priority = 1 if force else 0
         key, q, fallback = briefing(item, self.cache.p)
-        if not re.search("[a-zA-Z]", q["input"]):
+        if not re.search("[a-zA-Z]", q["input"]) and (
+            force or not self.cache.lookup(key)
+        ):
             raise HTTPException(422, "No English text available for narration")
-        if len(q["input"]) > 6500:
+        if len(q["input"]) > 6500 and (force or not self.cache.lookup(key)):
             raise HTTPException(422, "Try headline only")
         if key in self.pending:
             active = next(
@@ -170,18 +203,24 @@ class Audio:
             )
             if force and not active["force"]:
                 raise HTTPException(409, "Wait for current narration")
+            if priority < active["priority"]:
+                active["priority"] = priority
+                self.worker.changed.set()
             return active
-        if len(self.pending) >= 21:
+        if len(self.pending) >= 1000:
             raise HTTPException(429, "Audio queue full")
-        if len(self.jobs) >= 256:
+        if len(self.jobs) >= 1256:
             del self.jobs[
                 next(
-                    k for k, j in self.jobs.items() if j["state"] in ("ready", "failed")
+                    k
+                    for k, j in self.jobs.items()
+                    if j["state"] in ("ready", "failed", "withdrawn")
                 )
             ]
         jid = uuid4().hex
         job = {
             "id": jid,
+            "priority": priority,
             "state": "queued",
             "signature": key,
             "force": force,
@@ -235,7 +274,9 @@ def routes(current):
             p.mix is not None and (p.mix not in available or p.mix[0] != p.voice[0])
         ):
             raise HTTPException(422, "Choose matching voices")
-        current().cache.save(p)
+        a = current()
+        a.preparation.settings(p)
+        a.cache.save(p)
         return p
 
     @router.post("/audio/status")
@@ -245,40 +286,70 @@ def routes(current):
         if time.monotonic() - a.last_prune > 60:
             c.prune()
             a.last_prune = time.monotonic()
-        rev = await a.revision() if batch.ids and c.stats()["count"] else None
-        result = {}
-        for i in batch.ids:
-            if i not in a.items:
-                continue
-            key, _, _ = briefing(a.items[i], c.p)
-            row = c.lookup(key)
-            if key in a.pending:
-                state = "generating"
-            elif row and c.path(row).exists():
-                state = (
-                    "offline"
-                    if not rev
-                    else "cached"
-                    if rev == row["revision"]
-                    else "outdated"
-                )
-            elif c.db.execute("SELECT 1 FROM clips WHERE article=?", (i,)).fetchone():
-                state = "outdated"
-            else:
-                state = "missing"
-            result[i] = state
+        start = time.perf_counter()
+        rows = await metadata(batch)
+        result = {
+            i: (
+                "generating"
+                if signature(i, c.p.headline) in a.pending
+                else "cached"
+                if i in rows
+                else "missing"
+            )
+            for i in batch.ids
+            if i in a.items
+        }
+        a.worker.record("status", start)
         return result
 
-    def submit(entry_id, force):
+    @router.post("/audio/metadata")
+    async def metadata(batch: Batch):
+        a = current()
+        c = a.cache
+        keys = [signature(i, c.p.headline) for i in batch.ids if i in a.items]
+        if not keys:
+            return {}
+        rows = c.db.execute(
+            "SELECT * FROM clips WHERE active=1 AND signature IN ("
+            + ",".join("?" for _ in keys)
+            + ")",
+            keys,
+        ).fetchall()
+        good = await asyncio.gather(*(a.valid(row) for row in rows))
+        return {
+            row["article"]: dict(
+                **json.loads(row["settings"]),
+                created=row["created"],
+                duration=row["duration"],
+                bytes=row["bytes"],
+            )
+            for row, ok in zip(rows, good)
+            if ok
+        }
+
+    def submit(entry_id, force, priority=None):
         a = current()
         if entry_id not in a.items:
             raise HTTPException(404, "Refresh the article list")
-        return a.submit(a.items[entry_id], force)
+        return a.submit(a.items[entry_id], force, priority)
 
     @router.post("/entries/{entry_id}/audio")
     async def play(entry_id: int):
-        job = submit(entry_id, False)
         a = current()
+        # Let playback use the last good recording during an explicit replacement.
+        if entry_id in a.items:
+            key = signature(entry_id, a.cache.p.headline)
+            if key in a.pending:
+                row = a.cache.lookup(key)
+                if await a.valid(row):
+                    a.cache.pin(row["id"])
+                    return {
+                        "state": "ready",
+                        "clip": row["id"],
+                        "hit": True,
+                        "id": uuid4().hex,
+                    }
+        job = submit(entry_id, False)
         key = job["signature"]
         task = a.pending.get(key)
         if task and a.cache.lookup(key):
@@ -289,10 +360,24 @@ def routes(current):
 
     @router.post("/entries/{entry_id}/audio/prepare")
     async def prepare(entry_id: int):
-        # Never queue speculative work behind an explicit request.
-        if current().pending:
-            raise HTTPException(409, "Preparation deferred")
-        return submit(entry_id, False)
+        return submit(entry_id, False, 2)
+
+    @router.post("/audio/jobs/{jid}/withdraw")
+    async def withdraw(jid: str):
+        a = current()
+        j = a.jobs.get(jid)
+        if (
+            j
+            and j["id"] not in a.guards
+            and j["priority"] == 2
+            and j["state"] == "queued"
+        ):
+            task = a.pending.get(j["signature"])
+            if task:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                j.update(state="failed", error="Preparation withdrawn")
+        return {"ok": True}
 
     @router.post("/entries/{entry_id}/audio/regenerate")
     async def regenerate(entry_id: int):
@@ -327,9 +412,10 @@ def routes(current):
     async def stream(uid: str):
         c = current().cache
         row = c.get(uid)
-        if not c.valid(row):
+        if not await current().valid(row):
             raise HTTPException(404, "Audio unavailable")
         c.pin(uid)
         return FileResponse(c.path(row), media_type="audio/wav")
 
+    router.include_router(preparation_routes(current))
     return router

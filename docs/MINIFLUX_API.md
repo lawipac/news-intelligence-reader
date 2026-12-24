@@ -255,3 +255,25 @@ The approved Firefox run used Miniflux 2.3.5, dev ID 3, local Kokoro CUDA FP32 a
 | Starred | 10 | 10 |
 
 The verification harness recorded 26 upstream GETs and zero writes. Normal authentication timestamps and server logs may change. The temporary Reader and cache were removed. No live article text, audio or credentials are included in the repository.
+
+## Phase 2E.9 live preparation
+
+The approved read-only check verified Miniflux 2.3.5 and dev account ID 3. A temporary Reader bound the preparation service to this verified session. Authenticated API calls exercised batch controls and Firefox measured playback. This run preceded permanent UI enablement. All speech stayed on local Kokoro.
+
+Four initial Emma recordings took 862 ms including polling. Changing to Daniel and preparing missing audio reused all four. Confirmed regeneration replaced only two selected recordings. The others retained their original metadata. Preparation did not start playback. A second batch paused after seven items, then completed all 16 with Daniel and zero failures. Restoring the original preferences left existing recordings intact.
+
+| Measurement | Result |
+| --- | --- |
+| Synthesis across 22 recordings, median / p95 | 105.35 / 209.77 ms |
+| Cached click to playing, idle | 80, 37, 30 ms |
+| Cached click to playing, batch running | 45 ms |
+| Pause / resume | 2–3 ms |
+
+| Account measure | Before | After |
+| --- | ---: | ---: |
+| Total | 92 | 92 |
+| Unread | 91 | 91 |
+| Read | 1 | 1 |
+| Starred | 10 | 10 |
+
+The full ID sets matched. No individual read or starred state changed. The harness counted 16 Miniflux GETs and zero upstream writes. Authentication timestamps and ordinary server logs may change. Temporary credentials for the local session and the test cache were discarded. No live content or tokens are stored here.

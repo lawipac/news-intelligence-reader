@@ -79,6 +79,7 @@ def routes(current, read_page, read_entry):
         return {
             "queue": restore(c.db),
             "gap": c.p.gap_ms,
+            "lookahead": c.p.lookahead,
             "reverse": c.p.reverse,
             "limit": c.p.queue_limit,
         }

@@ -20,6 +20,7 @@ const props = defineProps<{
     run: (id: number, force?: boolean) => void;
     add: (id: number, next?: boolean) => void;
     preparing?: number;
+    details?: Record<number, string>;
     status: Record<number, string>;
     active?: number;
     paused: boolean;
@@ -112,9 +113,11 @@ const actions = ["star", "status"] as const;
         <button
           class="voice-action"
           :class="audio.status[item.id]"
-          :disabled="blocked || audio.status[item.id] === 'generating'"
+          :disabled="blocked"
           :aria-label="playTitle()"
-          :title="playTitle()"
+          :title="
+            [playTitle(), audio.details?.[item.id]].filter(Boolean).join('\n')
+          "
           @click="audio.run(item.id)"
         >
           <LoaderCircle

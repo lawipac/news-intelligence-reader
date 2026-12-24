@@ -510,7 +510,7 @@ function key(event: KeyboardEvent) {
     (event.shiftKey &&
       !(
         audio.value &&
-        ["p", "j", "k", "q", " "].includes(event.key.toLowerCase())
+        ["p", "j", "k", "q", "x", " "].includes(event.key.toLowerCase())
       )) ||
     event.isComposing
   )
@@ -629,6 +629,7 @@ onUnmounted(() => {
     <AudioPanel
       v-if="signed && audioEnabled"
       ref="audio"
+      :sample="!live"
       :items="entries"
       :reveal="reveal"
       :view="view.id"
@@ -784,6 +785,7 @@ onUnmounted(() => {
                 ['← / →', 'Seek five seconds'],
                 ['Q', 'Toggle listening queue'],
                 ['Shift + Q', 'Append focused article'],
+                ['Shift + X', 'Stop playback and clear queue'],
                 ['L', 'Locate playing article'],
                 ['Esc (list)', 'Close queue or stop narration'],
               ]
@@ -902,8 +904,8 @@ onUnmounted(() => {
             :disabled="blocked || audio.collecting || !entries.length"
             @click="audio.all()"
           >
-            <Play /> Play All
-          </button>
+            <Play /> Play All</button
+          ><button :disabled="blocked" @click="audio.manager()">Prepare</button>
           <button
             aria-label="Play options"
             :aria-expanded="playOptions"

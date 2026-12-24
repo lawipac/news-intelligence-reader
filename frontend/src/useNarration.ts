@@ -22,6 +22,42 @@ export function useNarration(p: Inputs) {
   const status = reactive<Record<number, string>>({}),
     notice = ref(""),
     previous = ref<{ id: number; clip: string }>();
+  const details = reactive<Record<number, string>>({});
+  type Meta = {
+    voice: string;
+    mix?: string;
+    speed: number;
+    created: number;
+    duration: number;
+    bytes: number;
+  };
+  async function metadata(ids: number[]) {
+    const rows = await p.api<Record<number, Meta>>("audio/metadata", { ids });
+    if (!rows) return;
+    for (const id of ids) {
+      const m = rows[id];
+      if (m)
+        details[id] = [
+          m.voice,
+          m.mix,
+          m.speed + "×",
+          new Date(m.created * 1000).toLocaleString(),
+          m.duration.toFixed(1) + " s",
+          Math.ceil(m.bytes / 1024) + " KB",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      else delete details[id];
+    }
+  }
+  let speculative: Job | undefined;
+  function withdraw() {
+    if (speculative?.state === "queued")
+      void p
+        .api("audio/jobs/" + speculative.id + "/withdraw", {})
+        .catch(() => {});
+    speculative = undefined;
+  }
   const pending = new Map<number, Promise<Job>>();
   let closed = false,
     recovery = 0,
@@ -36,6 +72,10 @@ export function useNarration(p: Inputs) {
         ids: ids.slice(i, i + 100),
       });
       if (rev !== snapshot) return;
+      const cached = Object.keys(states)
+        .map(Number)
+        .filter((id) => states[id] === "cached");
+      if (cached.length) void metadata(cached).catch(() => {});
       for (const [id, state] of Object.entries(states))
         if (!pending.has(+id)) {
           status[+id] = state;
@@ -67,6 +107,7 @@ export function useNarration(p: Inputs) {
         "entries/" + id + "/audio" + (mode === "play" ? "" : "/" + mode),
         {},
       );
+      if (mode === "prepare") speculative = job;
       let delay = 40;
       while (["queued", "generating"].includes(job.state)) {
         await new Promise((r) => setTimeout(r, delay));
@@ -80,11 +121,13 @@ export function useNarration(p: Inputs) {
         throw Object.assign(Error(job.error), { individual: !job.unavailable });
       }
       status[id] = job.offline ? "offline" : "cached";
+      void metadata([id]).catch(() => {});
       return job;
     } catch (e) {
       status[id] = mode === "prepare" ? before || "missing" : "failed";
       throw e;
     } finally {
+      if (mode === "prepare") speculative = undefined;
       pending.delete(id);
     }
   }
@@ -93,10 +136,17 @@ export function useNarration(p: Inputs) {
     mode: "play" | "prepare" | "regenerate" = "play",
   ): Promise<Job> {
     const old = pending.get(id);
+    if (old && mode === "play" && speculative?.state === "queued") {
+      speculative = undefined;
+      return request(id, "play");
+    }
     if (old)
       return mode === "play"
         ? old.catch((e) => {
-            if (e.message === "Preparation deferred")
+            if (
+              e.message === "Preparation deferred" ||
+              e.message === "Preparation withdrawn"
+            )
               return generate(id, "play");
             throw e;
           })
@@ -105,5 +155,5 @@ export function useNarration(p: Inputs) {
     pending.set(id, result);
     return result;
   }
-  return { status, notice, previous, refresh, generate };
+  return { details, withdraw, status, notice, previous, refresh, generate };
 }

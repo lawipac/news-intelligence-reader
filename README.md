@@ -1,5 +1,19 @@
 # News Intelligence Reader
 
+## Phase 2E completed | Background audio preparation
+
+Use **Prepare** next to Play All in the [sample Reader](docs/LISTENING.md) or after verification of the Miniflux dev account (ID 3). Choose **Prepare missing** to fill gaps without playing anything. Existing recordings keep their voices until you explicitly regenerate them. Scheduled preparation starts disabled.
+
+### Phase 2E achievements and checklist
+
+- [x] 2E.1–2E.3 Local timing, priority dispatch, persistent batches and recovery
+- [x] 2E.4–2E.5 Preparation manager, confirmed replacement and rolling lookahead
+- [x] 2E.6–2E.7 Storage Option B and optional session-bound scheduling
+- [x] 2E.8 Mocked tests and [synthetic Kokoro verification](docs/PREPARATION.md)
+- [x] 2E.9 [Live read-only verification](docs/MINIFLUX_API.md#phase-2e9-live-preparation) and permanent enablement for verified dev ID 3
+
+Cached playback started in **45 ms** during background generation. All **92** live entries retained their read and starred states. Use **Shift + X** to stop playback and discard the queue without deleting recordings. [Benchmarks and storage policy](docs/PREPARATION.md)
+
 ## Phase 2D completed | Continuous listening
 
 Play All follows the selected filter across pages. The player keeps its queue when you browse another category. Smart follow keeps the active article above the player as the queue advances. After a refresh, choose Resume listening to continue.

@@ -59,7 +59,7 @@ test("continuous local GPU playback, recovery and queue timing", async ({
   console.log("starting Play All");
   await btn("Play All").click();
   await expect(current).toHaveCount(1, { timeout: 15000 });
-  await expect.poll(() => prepared).toBe(1);
+  await expect.poll(() => prepared).toBeGreaterThanOrEqual(1);
   console.log("pausing");
   await btn("Pause playback").click();
   await expect(page.locator('article[data-playing="paused"]')).toHaveCount(1);

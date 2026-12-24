@@ -118,6 +118,15 @@ async def lifespan(app):
     app.state.audio = (
         audio.Audio() if type(source) is mf.SampleReader and audio_allowed() else None
     )
+    if app.state.audio and type(source) is mf.SampleReader:
+        app.state.audio.preparation.bind(
+            source,
+            lambda key: (
+                source is app.state.audio_source
+                and sessions.get(key, 0) > clock()
+                and audio_allowed()
+            ),
+        )
     try:
         yield
     finally:
@@ -268,6 +277,17 @@ async def connection(request: Request):
         if app.state.audio is None:
             app.state.audio = audio.Audio(dev=True)
             app.state.audio_source = source
+            app.state.audio.preparation.bind(
+                source,
+                lambda session_key: (
+                    source is app.state.audio_source
+                    and session_key in verified
+                    and sessions.get(session_key, 0) > clock()
+                    and dev_audio_configured()
+                    and audio_allowed()
+                ),
+                read=upstream,
+            )
         current_audio()
         info = {**info, "audio": True}
     verified.add(key)

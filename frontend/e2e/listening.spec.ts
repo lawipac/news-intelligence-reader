@@ -26,7 +26,7 @@ test("queue follows playback, supports recovery and stays stable", async ({
   });
   await button(page, "Play All").click();
   await expect(first).toHaveAttribute("data-playing", "playing");
-  await expect.poll(() => prepares.length).toBe(1);
+  await expect.poll(() => prepares.length).toBe(5);
   await first.locator("h2 button").focus();
   await page.keyboard.press("Space");
   await expect(first).toHaveAttribute("data-playing", "paused");
@@ -85,14 +85,37 @@ test("queue follows playback, supports recovery and stays stable", async ({
   await expect(
     page.locator("article[data-track='" + target + "']"),
   ).toHaveAttribute("data-playing", "playing");
-  await button(page, "Stop narration").click();
+  await page.keyboard.press("x");
+  await expect(page.locator("audio")).toHaveAttribute("src", /.+/);
+  await page.keyboard.press("Shift+x");
   await expect(page.locator("audio")).not.toHaveAttribute("src", /.+/);
-  await button(page, "Show listening queue").click();
-  await button(page, "Clear queue").click();
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get("/api/listening/session")).json()).queue,
+    )
+    .toBeNull();
   await expect(page.locator(".listen-bar")).toHaveCount(0);
 });
 test("late audio does not restart after stop", async ({ page }) => {
   await setup(page);
+  await test.step("prepare selected samples without playback and confirm replacements", async () => {
+    await button(page, "Prepare").click();
+    const panel = page.getByRole("dialog", { name: "Prepare audio" });
+    await panel.getByRole("combobox").first().selectOption("selected");
+    await panel.locator(".choices input").first().check();
+    await button(page, "Prepare missing").click();
+    await expect(panel).toContainText("Prepare · done");
+    const previous = await panel.locator("section").count();
+    page.once("dialog", (d) => d.dismiss());
+    await button(page, "Batch regenerate…").click();
+    await expect(panel.locator("section")).toHaveCount(previous);
+    page.once("dialog", (d) => d.accept());
+    await button(page, "Batch regenerate…").click();
+    await expect(panel).toContainText("Regenerate · done");
+    expect(await page.locator("audio").getAttribute("src")).toBeNull();
+    await button(page, "Close").click();
+  });
   let release!: () => void;
   const hold = new Promise<void>((r) => (release = r));
   await page.route("**/entries/*/audio", async (route) => {
