@@ -1,0 +1,156 @@
+import { computed, ref, onUnmounted } from "vue";
+import type { Inputs } from "./useNarration";
+export type Track = {
+  id: number;
+  title?: string;
+  state: "waiting" | "played" | "failed" | "skipped";
+  verify?: boolean;
+};
+type Saved = {
+  rows: Track[];
+  current: number;
+  position: number;
+  listened: number;
+  complete: boolean;
+};
+type Session = { queue?: Saved; gap: number; limit: number; reverse: boolean };
+export function unique(rows: Track[], limit: number) {
+  const seen = new Set<number>();
+  return rows
+    .filter((r) => {
+      if (seen.has(r.id)) return false;
+      seen.add(r.id);
+      return true;
+    })
+    .slice(0, limit);
+}
+export function useListeningQueue(p: Inputs) {
+  const rows = ref<Track[]>([]),
+    current = ref<number>(),
+    position = ref(0),
+    listened = ref(0),
+    complete = ref(false);
+  const gap = ref(1200),
+    limit = ref(500),
+    reverse = ref(false),
+    recover = ref(false),
+    warning = ref(""),
+    drawer = ref(false);
+  const index = computed(() =>
+    rows.value.findIndex((r) => r.id === current.value),
+  );
+  const track = computed(() => rows.value[index.value]);
+  const summary = computed(() =>
+    ["played", "skipped", "failed"]
+      .map((s) => rows.value.filter((r) => r.state === s).length + " " + s)
+      .join(" · "),
+  );
+  let changed = false,
+    disposed = false,
+    chain = Promise.resolve();
+  onUnmounted(() => {
+    disposed = true;
+  });
+  async function restore() {
+    try {
+      const s = await p.api<Session>("listening/session");
+      if (disposed || changed) return;
+      gap.value = s.gap;
+      limit.value = s.limit;
+      reverse.value = s.reverse;
+      if (s.queue) {
+        const q = s.queue;
+        rows.value = q.rows.map((r) => ({
+          ...r,
+          verify: true,
+          title: p.items.find((i) => i.id === r.id)?.title,
+        }));
+        current.value = q.current;
+        position.value = q.position;
+        listened.value = q.listened;
+        complete.value = q.complete;
+        recover.value = !q.complete;
+      }
+    } catch {
+      warning.value = "Saved queue unavailable";
+    }
+  }
+  void restore();
+  function persist(cursor = current.value) {
+    changed = true;
+    const data = {
+      rows: rows.value.map(({ id, state }) => ({ id, state })),
+      current: cursor ?? null,
+      position: cursor === current.value ? position.value : 0,
+      listened: listened.value,
+      complete: complete.value,
+    };
+    chain = chain
+      .then(async () => {
+        if (!disposed) await p.api("listening/session", data, "PUT");
+      })
+      .catch(() => {
+        warning.value = "Could not save listening position.";
+      });
+  }
+  async function resolve(row: Track) {
+    if (!row.verify) return;
+    const item = await p.api<{ title: string }>("listening/resolve/" + row.id);
+    row.title = item.title;
+    row.verify = false;
+  }
+  async function collect(mode: string) {
+    const query = new URLSearchParams({ view: p.view });
+    if (p.category) query.set("category", String(p.category));
+    const selected = p.selected;
+    warning.value = "";
+    let list = p.items.map(({ id, title }) => ({ id, title }));
+    if (mode !== "loaded") {
+      const data = await p.api<{
+        rows: Track[];
+        partial: boolean;
+        total: number;
+      }>("listening/snapshot?" + query);
+      list = data.rows.map(({ id, title }) => ({
+        id,
+        title: title || "Article " + id,
+      }));
+      if (data.partial)
+        warning.value =
+          "Partial queue · " + list.length + " of " + data.total + " collected";
+    }
+    if (reverse.value) list.reverse();
+    if (mode === "focused") {
+      const start = list.findIndex((r) => r.id === selected);
+      if (start < 0)
+        throw Error("Focused article is outside the collected queue.");
+      list = list.slice(start);
+    }
+    if (!list.length) throw Error("No matching articles.");
+    if (list.length > limit.value)
+      warning.value = "Queue limited to " + limit.value;
+    return unique(
+      list.map((r) => ({ ...r, state: "waiting" })),
+      limit.value,
+    );
+  }
+  return {
+    rows,
+    current,
+    position,
+    listened,
+    complete,
+    index,
+    track,
+    summary,
+    gap,
+    limit,
+    reverse,
+    recover,
+    warning,
+    drawer,
+    persist,
+    resolve,
+    collect,
+  };
+}

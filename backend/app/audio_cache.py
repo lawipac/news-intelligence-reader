@@ -16,6 +16,9 @@ from pydantic import BaseModel, Field
 
 
 class Preferences(BaseModel, extra="forbid"):
+    gap_ms: int = Field(1200, ge=0, le=10000)
+    reverse: bool = False
+    queue_limit: int = Field(500, ge=1, le=500)
     voice: str = "bf_emma"
     mix: str | None = None
     weight: float = Field(0.5, ge=0, le=1)
@@ -65,7 +68,9 @@ def briefing(item, p):
         text = excerpt
     elif excerpt and not p.headline:
         text += ("" if title.endswith((".", "?", "!", "…")) else ".") + "\n" + excerpt
-    payload = p.model_dump(exclude={"gb", "days", "headline"})
+    payload = p.model_dump(
+        exclude={"gb", "days", "headline", "gap_ms", "reverse", "queue_limit"}
+    )
     if not p.mix:
         payload["weight"] = 0.5
     payload["input"] = text
@@ -104,6 +109,7 @@ class Cache:
         checksum TEXT, bytes INTEGER, duration REAL, created REAL, used REAL,
         active INTEGER, settings TEXT, source TEXT);
         CREATE UNIQUE INDEX IF NOT EXISTS current ON clips(signature) WHERE active=1;
+        CREATE TABLE IF NOT EXISTS listening(id INTEGER PRIMARY KEY,saved REAL,value TEXT);
         CREATE TABLE IF NOT EXISTS prefs(id INTEGER PRIMARY KEY, value TEXT);
         """)
         row = self.db.execute("SELECT value FROM prefs WHERE id=1").fetchone()

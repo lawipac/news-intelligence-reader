@@ -1,5 +1,23 @@
 # News Intelligence Reader
 
+## Phase 2D completed | Continuous listening
+
+Play All follows the selected filter across pages. The player keeps its queue when you browse another category. Smart follow keeps the active article above the player as the queue advances. After a refresh, choose Resume listening to continue.
+
+### Phase 2D achievements and checklist
+
+- [x] 2D.1 Shared playback controller with cancellation and cross-tab coordination
+- [x] 2D.2 Ordered, deduplicated snapshots of up to 500 matching articles
+- [x] 2D.3 Persistent controls, seeking, speed, volume and keyboard shortcuts
+- [x] 2D.4 Queue editing, independent highlighting and viewport-aware scrolling
+- [x] 2D.5 One-article preparation, configurable transitions and failure recovery
+- [x] 2D.6 Seven-day SQLite recovery and local Kokoro benchmarks
+- [x] 2D.7 Live read-only Firefox verification with dev ID 3
+
+Five live articles played continuously. The four transitions took **1,233–1,236 ms** with a 1,200 ms pause. Recovery resumed at **2.0 seconds** and all **85** entries retained their read and starred states.
+
+[Listening guide and local benchmarks](docs/LISTENING.md) · [Live verification](docs/MINIFLUX_API.md#phase-2d7-live-queue-verification) · [Roadmap](docs/ROADMAP.md)
+
 ## Phase 2C completed | Local Kokoro narration
 
 The Reader plays a headline and excerpt as one recording. Use the headphones for global preferences, the play icon for narration and the circular arrow to regenerate without starting playback. Audio is enabled locally for the verified Miniflux dev account (ID 3). A separate synthetic launcher is available. New installations default to audio off.
@@ -15,7 +33,7 @@ The Reader plays a headline and excerpt as one recording. Use the headphones for
 
 The live Firefox run measured **164.2 ms for generation, 20.6 ms for a cache hit and 123.4 ms for regeneration** inside the Reader worker. [Verification results and benchmark scope](docs/MINIFLUX_API.md#phase-2c6-live-audio-verification) and [setup, storage and rollback](docs/AUDIO.md).
 
-Phase 2D continuous playback and Play All await approval.
+Phase 2D builds on this player. See the [listening guide](docs/LISTENING.md).
 
 ## Phase 1B.3 — Interactive Reader · Completed
 

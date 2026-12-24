@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Play, ChevronDown, ListMusic } from "@lucide/vue";
 import { localTime } from "./feed";
 import AudioPanel from "./AudioPanel.vue";
 import ArticleActions from "./ArticleActions.vue";
@@ -21,7 +22,6 @@ import {
   Menu,
   Keyboard,
   X,
-  ChevronDown,
   Folder,
 } from "@lucide/vue";
 import {
@@ -38,6 +38,7 @@ const views = [
   { id: "all", name: "All articles", icon: Layers },
   { id: "starred", name: "Starred", icon: Star },
 ];
+const playOptions = ref(false);
 const audioEnabled = ref(false),
   audio = ref<InstanceType<typeof AudioPanel>>();
 const live = ref(false);
@@ -284,6 +285,19 @@ function anchor() {
     top: rows[index].getBoundingClientRect().top,
   };
 }
+async function reveal(id: number) {
+  const original = scope;
+  for (
+    let i = 0;
+    i < 17 && hasMore.value && !blocked.value && original === scope;
+    i++
+  ) {
+    if (entries.value.some((row) => row.id === id)) return;
+    const count = entries.value.length;
+    await load(true);
+    if (entries.value.length <= count) return;
+  }
+}
 async function load(append = false, force = false) {
   if (pending.value) return;
   cancelCounts();
@@ -493,7 +507,11 @@ function key(event: KeyboardEvent) {
     event.altKey ||
     event.ctrlKey ||
     event.metaKey ||
-    (event.shiftKey && !(audio.value && event.key.toLowerCase() === "p")) ||
+    (event.shiftKey &&
+      !(
+        audio.value &&
+        ["p", "j", "k", "q", " "].includes(event.key.toLowerCase())
+      )) ||
     event.isComposing
   )
     return;
@@ -502,6 +520,24 @@ function key(event: KeyboardEvent) {
   const k = event.key.toLowerCase();
   const modal = dialog.value?.open;
   if (menu.value || diagnostics.value?.open) return;
+  if (!modal && playOptions.value && k === "escape") {
+    playOptions.value = false;
+    return;
+  }
+  if (
+    !modal &&
+    audio.value &&
+    !event.repeat &&
+    audio.value.shortcut(k, event.shiftKey)
+  ) {
+    event.preventDefault();
+    return;
+  }
+  if (event.shiftKey && k === " " && audio.value && event.repeat) {
+    event.preventDefault();
+    return;
+  }
+  if (event.shiftKey && k !== "p") return;
   if (
     k === " " &&
     audio.value?.active &&
@@ -594,6 +630,10 @@ onUnmounted(() => {
       v-if="signed && audioEnabled"
       ref="audio"
       :items="entries"
+      :reveal="reveal"
+      :view="view.id"
+      :category="category?.id"
+      :selected="selected"
       :api="api"
     />
     <button
@@ -739,7 +779,13 @@ onUnmounted(() => {
                 ['P (list)', 'Play or pause narration'],
                 ['Shift + P', 'Regenerate narration'],
                 ['Space', 'Pause or resume on a focused headline or page'],
-                ['Esc (list)', 'Stop narration'],
+                ['Shift + Space', 'Play all matching articles'],
+                ['Shift + J / K', 'Next / previous queued article'],
+                ['← / →', 'Seek five seconds'],
+                ['Q', 'Toggle listening queue'],
+                ['Shift + Q', 'Append focused article'],
+                ['L', 'Locate playing article'],
+                ['Esc (list)', 'Close queue or stop narration'],
               ]
             : keys"
           :key="keyName"
@@ -849,8 +895,44 @@ onUnmounted(() => {
     <main>
       <div class="flex items-center gap-3" :class="{ 'live-toolbar': live }">
         <h1>{{ category?.title || view.name }}</h1>
+        <div v-if="audio" class="play-menu ml-auto">
+          <button
+            aria-label="Play All"
+            title="Play all matching articles"
+            :disabled="blocked || audio.collecting || !entries.length"
+            @click="audio.all()"
+          >
+            <Play /> Play All
+          </button>
+          <button
+            aria-label="Play options"
+            :aria-expanded="playOptions"
+            @click="playOptions = !playOptions"
+          >
+            <ChevronDown />
+          </button>
+          <button
+            title="Listening queue"
+            aria-label="Listening queue"
+            @click="audio.drawer()"
+          >
+            <ListMusic />
+          </button>
+          <div
+            v-if="playOptions"
+            class="play-options"
+            @click="playOptions = false"
+          >
+            <button @click="audio.all()">Play all matching</button
+            ><button @click="audio.all('loaded')">
+              Play loaded ({{ entries.length }})</button
+            ><button :disabled="!selected" @click="audio.all('focused')">
+              Play from focused article
+            </button>
+          </div>
+        </div>
         <button
-          class="ml-auto"
+          :class="{ 'ml-auto': !audio }"
           aria-label="Refresh"
           title="Refresh"
           :disabled="blocked"
@@ -889,6 +971,8 @@ onUnmounted(() => {
         v-for="item in entries"
         :key="item.id"
         :class="item.status"
+        :data-track="item.id"
+        :data-playing="audio?.active === item.id ? audio.phase : undefined"
         @focusin="selected = item.id"
         @click="selected = item.id"
       >

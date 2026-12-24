@@ -26,7 +26,41 @@ os.environ.update(
     READER_READ_ONLY_PREVIEW=str(preview),
     READER_READ_ONLY=str(preview or development),
 )
-if writes:
+if sys.argv[1:] == ["--queue"]:
+    import io
+    import wave
+
+    import httpx
+
+    from app import main
+
+    os.environ["READER_TTS_ENABLED"] = "true"
+
+    def mock_voice(request):
+        path = request.url.path
+        if path.endswith("revision"):
+            return httpx.Response(200, json={"revision": "1" * 64})
+        if path == "/health":
+            return httpx.Response(
+                200,
+                json={"device": "mock", "gpu": None, "voices": 1, "precision": "mock"},
+            )
+        if path == "/v1/voices":
+            return httpx.Response(200, json={"voices": ["bf_emma"]})
+        assert path == "/v1/audio/speech"
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as f:
+            f.setparams((1, 2, 24000, 0, "NONE", ""))
+            f.writeframes(bytes([1]) + bytes(479999))
+        return httpx.Response(
+            200,
+            content=buf.getvalue(),
+            headers={"content-type": "audio/wav", "X-Narration-ID": "2" * 64},
+        )
+
+    cls = main.audio.Audio
+    main.audio.Audio = lambda: cls(httpx.MockTransport(mock_voice))
+elif writes:
     from write_fixture import Fixture
 
     from app import main
@@ -52,7 +86,9 @@ elif development:
 uvicorn.run(
     "app.main:app",
     host="127.0.0.1",
-    port=8085
+    port=5173
+    if sys.argv[1:] == ["--queue"]
+    else 8085
     if interactive
     else 8084
     if writes

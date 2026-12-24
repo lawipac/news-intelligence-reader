@@ -143,6 +143,9 @@ class Audio:
         ) as exc:
             job.update(
                 state="failed",
+                unavailable=isinstance(
+                    exc, (ConnectionError, TimeoutError, httpx.TransportError, OSError)
+                ),
                 error="Cache write failed"
                 if isinstance(exc, OSError)
                 and not isinstance(exc, (ConnectionError, TimeoutError))
@@ -274,6 +277,21 @@ def routes(current):
 
     @router.post("/entries/{entry_id}/audio")
     async def play(entry_id: int):
+        job = submit(entry_id, False)
+        a = current()
+        key = job["signature"]
+        task = a.pending.get(key)
+        if task and a.cache.lookup(key):
+            # Return fast cache hits in the first response. A slow check keeps
+            # running under its existing job ID, without holding up controls.
+            await asyncio.wait({task}, timeout=0.035)
+        return job
+
+    @router.post("/entries/{entry_id}/audio/prepare")
+    async def prepare(entry_id: int):
+        # Never queue speculative work behind an explicit request.
+        if current().pending:
+            raise HTTPException(409, "Preparation deferred")
         return submit(entry_id, False)
 
     @router.post("/entries/{entry_id}/audio/regenerate")

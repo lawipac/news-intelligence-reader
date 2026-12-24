@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, config, history, write_policy
+from . import audio, config, history, listening, write_policy
 from . import entry_service as service
 from . import miniflux as mf
 from .live_miniflux import DevelopmentReader, IdentityError, offline_source
@@ -458,6 +458,10 @@ async def authorize_audio(request: Request):
 
 
 api.include_router(audio.routes(current_audio), dependencies=[Depends(authorize_audio)])
+api.include_router(
+    listening.routes(current_audio, entries, detail),
+    dependencies=[Depends(authorize_audio)],
+)
 app.include_router(api)
 app.mount(
     "/", StaticFiles(directory=root / "frontend/dist", html=True, check_dir=False)

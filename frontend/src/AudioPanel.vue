@@ -1,8 +1,98 @@
 <script setup lang="ts">
-import { ref, watch, onUnmounted, reactive } from "vue";
-import { Headphones, X } from "@lucide/vue";
-import type { Entry } from "./feed";
+import { ref, watch, computed } from "vue";
+import {
+  Headphones,
+  X,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Square,
+  ListMusic,
+  LocateFixed,
+  Trash2,
+} from "@lucide/vue";
+import { useAudioPlayer, clock } from "./useAudioPlayer";
+import type { Inputs } from "./useNarration";
+const props = defineProps<Inputs>();
+const {
+  q,
+  n,
+  active,
+  paused,
+  player,
+  duration,
+  phase,
+  speed,
+  volume,
+  follow,
+  preparing,
+  collecting,
+  proposal,
+  run,
+  start,
+  toggle,
+  step,
+  jump,
+  all,
+  replace,
+  append,
+  add,
+  remove,
+  stop,
+  clear,
+  locate,
+  seek,
+  replay,
+  retry,
+  playback,
+  changed,
+} = useAudioPlayer(props);
+const dialog = ref<HTMLDialogElement>(),
+  choice = ref<HTMLDialogElement>(),
+  prefs = ref<Pref>(),
+  stats = ref<Stats>(),
+  system = ref<System>(),
+  voices = ref<string[]>([]);
+const problem = ref("");
+const shown = computed(
+  () => !!(q.rows.length || n.notice || q.warning || collecting.value),
+);
+watch(proposal, (v) => {
+  if (v) choice.value?.showModal();
+  else choice.value?.close();
+});
+function drawer() {
+  q.drawer = !q.drawer;
+}
+function dismiss() {
+  if (q.drawer) q.drawer = false;
+  else if (active.value || phase.value === "between" || collecting.value)
+    stop();
+  else return false;
+  return true;
+}
+function trim() {
+  q.rows = q.rows.filter((r) => r.state !== "played" || r.id === q.current);
+  q.persist();
+}
+function shortcut(key: string, shift: boolean) {
+  if (key === "escape") return dismiss();
+  if (shift && key === " ") void all();
+  else if (shift && key === "j" && q.current) step(1);
+  else if (shift && key === "k" && q.current) step(-1);
+  else if (key === "q" && shift && props.selected) add(props.selected);
+  else if (key === "q") drawer();
+  else if (key === "l" && q.current) locate();
+  else if (active.value && ["arrowleft", "arrowright"].includes(key))
+    seek(q.position + (key === "arrowleft" ? -5 : 5));
+  else return false;
+  return true;
+}
 type Pref = {
+  gap_ms: number;
+  queue_limit: number;
+  reverse: boolean;
   voice: string;
   mix: string | null;
   weight: number;
@@ -21,173 +111,6 @@ type System = {
   precision: string;
   voices: number;
 };
-type Job = {
-  id: string;
-  state: string;
-  clip: string;
-  previous?: string;
-  fallback: boolean;
-  offline: boolean;
-  error: string;
-};
-const props = defineProps<{
-  items: Entry[];
-  api: <T>(path: string, body?: object, method?: string) => Promise<T>;
-}>();
-const dialog = ref<HTMLDialogElement>(),
-  player = ref<HTMLAudioElement>(),
-  prefs = ref<Pref>(),
-  stats = ref<Stats>(),
-  system = ref<System>(),
-  voices = ref<string[]>([]);
-const status = reactive<Record<number, string>>({}),
-  busy = new Set<number>();
-const notice = ref(""),
-  problem = ref(""),
-  active = ref<number>(),
-  paused = ref(true),
-  previous = ref<{ id: number; clip: string }>();
-const speed = ref(Number(localStorage.getItem("reader.rate")) || 1),
-  volume = ref(Number(localStorage.getItem("reader.volume") ?? 1));
-let serial = 0,
-  snapshot = 0,
-  closed = false,
-  lease = 0,
-  recovery = 0;
-function playback() {
-  if (!player.value) return;
-  player.value.playbackRate = speed.value;
-  player.value.volume = volume.value;
-  localStorage.setItem("reader.rate", String(speed.value));
-  localStorage.setItem("reader.volume", String(volume.value));
-}
-async function refresh() {
-  clearTimeout(recovery);
-  let pending = false;
-  const rev = ++snapshot;
-  const ids = props.items.map((i) => i.id);
-  for (let i = 0; i < ids.length; i += 100) {
-    const states = await props.api<Record<number, string>>("audio/status", {
-      ids: ids.slice(i, i + 100),
-    });
-    if (rev !== snapshot) return;
-    for (const [id, state] of Object.entries(states))
-      if (!busy.has(+id)) {
-        status[+id] = state;
-        if (state === "generating") pending = true;
-      }
-  }
-  if (pending && !closed)
-    recovery = window.setTimeout(
-      () =>
-        void refresh().catch(() => {
-          for (const id of ids)
-            if (!busy.has(id) && status[id] === "generating")
-              status[id] = "failed";
-        }),
-      1500,
-    );
-}
-watch(
-  () => props.items.map((i) => [i.id, i.title, i.excerpt]),
-  () =>
-    void refresh().catch(() => {
-      notice.value = "Audio status unavailable";
-    }),
-  { immediate: true },
-);
-function stop() {
-  serial++;
-  clearInterval(lease);
-  active.value = undefined;
-  previous.value = undefined;
-  notice.value = "";
-  const a = player.value;
-  if (a) {
-    a.pause();
-    a.removeAttribute("src");
-    a.load();
-  }
-}
-onUnmounted(() => {
-  clearTimeout(recovery);
-  closed = true;
-  stop();
-});
-async function listen(id: number, clip: string) {
-  const a = player.value;
-  if (!a || closed) return;
-  clearInterval(lease);
-  active.value = id;
-  previous.value = undefined;
-  a.src = "/api/audio/" + clip;
-  playback();
-  lease = window.setInterval(() => {
-    void props
-      .api("audio/" + clip + "/keep", {})
-      .catch(() => clearInterval(lease));
-  }, 45000);
-  try {
-    await a.play();
-  } catch {
-    notice.value = "Press play to start narration.";
-  }
-}
-function toggle() {
-  const a = player.value;
-  if (!a || !active.value) return false;
-  if (a.paused)
-    void a.play().catch(() => (notice.value = "Playback unavailable"));
-  else a.pause();
-  return true;
-}
-async function run(id: number, force = false) {
-  if (busy.has(id)) return;
-  if (
-    !force &&
-    active.value === id &&
-    status[id] !== "outdated" &&
-    status[id] !== "failed"
-  ) {
-    toggle();
-    return;
-  }
-  const ticket = force ? serial : ++serial;
-  busy.add(id);
-  status[id] = "generating";
-  notice.value = force ? "Regenerating…" : "Preparing narration…";
-  previous.value = undefined;
-  try {
-    let job = await props.api<Job>(
-      "entries/" + id + "/audio" + (force ? "/regenerate" : ""),
-      {},
-    );
-    let delay = 70;
-    while (["queued", "generating"].includes(job.state)) {
-      await new Promise((r) => setTimeout(r, delay));
-      if (closed) return;
-      job = await props.api<Job>("audio/jobs/" + job.id);
-      delay = Math.min(1200, delay * 1.5);
-    }
-    if (job.state !== "ready") {
-      if (job.previous) previous.value = { id, clip: job.previous };
-      throw Error(job.error);
-    }
-    status[id] = job.offline ? "offline" : "cached";
-    notice.value =
-      (force
-        ? "Narration regenerated. "
-        : job.offline
-          ? "Cached audio · freshness unknown. "
-          : "") + (job.fallback ? "Headline only." : "");
-    if (!force && ticket === serial) await listen(id, job.clip);
-  } catch (e) {
-    status[id] = "failed";
-    notice.value = (e as Error).message;
-  } finally {
-    busy.delete(id);
-  }
-}
 async function settings() {
   problem.value = "";
   prefs.value = undefined;
@@ -205,8 +128,13 @@ async function settings() {
 async function save() {
   try {
     await props.api("audio/preferences", prefs.value, "PUT");
+    if (prefs.value) {
+      q.gap = prefs.value.gap_ms;
+      q.reverse = prefs.value.reverse;
+      q.limit = prefs.value.queue_limit;
+    }
     dialog.value?.close();
-    await refresh();
+    changed();
   } catch (e) {
     problem.value = (e as Error).message;
   }
@@ -215,19 +143,26 @@ async function clearCache() {
   if (!confirm("Clear cached audio except protected recordings?")) return;
   try {
     stats.value = await props.api<Stats>("audio/cache", {}, "DELETE");
-    await refresh();
+    changed();
   } catch (e) {
     problem.value = (e as Error).message;
   }
 }
 defineExpose({
+  phase,
   run,
-  status,
+  status: n.status,
   active,
   paused,
   toggle,
   stop,
-  opened: () => dialog.value?.open,
+  all,
+  add,
+  drawer,
+  shortcut,
+  preparing,
+  collecting,
+  opened: () => dialog.value?.open || choice.value?.open,
 });
 </script>
 <template>
@@ -328,6 +263,32 @@ defineExpose({
             @input="playback"
         /></label>
         <label
+          >Between articles (ms)<input
+            type="number"
+            required
+            min="0"
+            max="10000"
+            v-model.number="prefs.gap_ms"
+        /></label>
+        <label
+          >Reverse display order<input type="checkbox" v-model="prefs.reverse"
+        /></label>
+        <label
+          >Queue limit<input
+            type="number"
+            required
+            min="1"
+            max="500"
+            v-model.number="prefs.queue_limit"
+        /></label>
+        <label
+          >Follow playing article<select v-model="follow">
+            <option value="smart">Smart follow</option>
+            <option value="always">Always</option>
+            <option value="off">Off</option>
+          </select></label
+        >
+        <label
           >Storage limit (GB)<input
             type="number"
             required
@@ -353,28 +314,211 @@ defineExpose({
         </div>
       </form>
     </dialog>
-    <div class="voice-bar" v-show="active || notice">
-      <span role="status">{{ notice }}</span><button
-        v-if="previous"
-        @click="listen(previous.id, previous.clip)"
+    <dialog
+      ref="choice"
+      class="audio-options"
+      @cancel="proposal = undefined"
+      aria-label="Change listening queue"
+    >
+      <h2>A listening queue already exists</h2>
+      <div class="flex flex-wrap gap-3">
+        <button @click="replace(proposal || [])">Replace queue</button
+        ><button @click="append">Append articles</button
+        ><button @click="proposal = undefined">Cancel</button>
+      </div>
+    </dialog>
+    <audio ref="player" aria-label="Article narration" preload="auto"></audio>
+    <aside class="listen-drawer" v-if="q.drawer" aria-label="Listening queue">
+      <div class="flex items-center justify-between">
+        <h2>Listening queue</h2>
+        <button aria-label="Close queue" @click="drawer"><X /></button>
+      </div>
+      <p class="meta">{{ q.rows.length }} articles · {{ q.summary }}</p>
+      <p v-if="!q.rows.length">Choose Play All or add a headline.</p>
+      <ol>
+        <li
+          v-for="(row, i) in q.rows"
+          :key="row.id"
+          :class="{ now: row.id === q.current }"
+        >
+          <button
+            class="jump"
+            :aria-current="row.id === q.current ? 'true' : undefined"
+            @click="jump(row.id)"
+          >
+            <small
+              >{{ i + 1 }} ·
+              {{
+                row.id === active
+                  ? phase
+                  : row.id === preparing
+                    ? "preparing"
+                    : row.state
+              }}</small
+            >{{
+              row.title ||
+              items.find((r) => r.id === row.id)?.title ||
+              "Article " + row.id
+            }}
+          </button>
+          <button
+            v-if="row.id !== q.current"
+            :aria-label="'Remove article ' + (i + 1)"
+            @click="remove(row.id)"
+          >
+            <X />
+          </button>
+        </li>
+      </ol>
+      <div class="flex justify-between">
+        <button @click="trim">Clear completed</button
+        ><button @click="clear"><Trash2 /> Clear queue</button>
+      </div>
+    </aside>
+    <section v-if="shown" class="listen-bar" aria-label="Listening player">
+      <div class="voice-info">
+        <strong>{{
+          q.recover
+            ? "Resume listening?"
+            : q.complete
+              ? "Listening completed"
+              : q.track?.title ||
+                items.find((r) => r.id === q.current)?.title ||
+                (q.current ? "Article " + q.current : "Listening queue")
+        }}</strong>
+        <span class="meta" v-if="q.current"
+          >{{ q.index + 1 }} / {{ q.rows.length }} · {{ phase }}</span
+        >
+      </div>
+      <div
+        class="listen-message"
+        role="status"
+        v-if="n.notice || q.warning || collecting || q.complete"
       >
-        Play previous version
-      </button>
-      <audio
-        ref="player"
-        v-show="active"
-        controls
-        aria-label="Article narration"
-        @play="
-          paused = false;
-          playback();
-        "
-        @pause="paused = true"
-        @ended="stop"
-        @error="active && (notice = 'Playback failed. Regenerate narration.')"
-      ></audio>
-      <button @click="stop" aria-label="Stop narration"><X /></button>
-    </div>
+        {{ collecting ? "Collecting articles…" : n.notice }} {{ q.warning }}
+        <template v-if="q.complete"
+          >{{ q.summary }} · {{ clock(q.listened) }} listened</template
+        >
+        <button
+          v-if="n.previous"
+          @click="start(n.previous.id, 0, n.previous.clip)"
+        >
+          Play previous version
+        </button>
+        <button
+          v-if="q.warning"
+          aria-label="Dismiss queue warning"
+          @click="q.warning = ''"
+        >
+          <X />
+        </button>
+      </div>
+      <div class="transport">
+        <template v-if="q.complete"
+          ><button @click="replay">Replay</button
+          ><button
+            v-if="q.rows.some((r) => r.state === 'failed')"
+            @click="retry"
+          >
+            Retry failed</button
+          ><button @click="clear">Close</button></template
+        >
+        <template v-else-if="q.recover"
+          ><button @click="toggle">
+            Resume listening · {{ clock(q.position) }}</button
+          ><button @click="clear">Discard</button></template
+        >
+        <template v-else-if="q.current">
+          <button
+            :disabled="q.index <= 0"
+            title="Previous queued article"
+            aria-label="Previous queued article"
+            @click="step(-1)"
+          >
+            <SkipBack />
+          </button>
+          <button
+            class="listen-main"
+            :aria-label="
+              phase === 'blocked'
+                ? 'Retry narration'
+                : paused
+                  ? 'Resume playback'
+                  : 'Pause playback'
+            "
+            :title="paused ? 'Play' : 'Pause'"
+            @click="toggle"
+          >
+            <Play v-if="paused" /><Pause v-else />
+          </button>
+          <button
+            title="Next queued article"
+            aria-label="Next queued article"
+            @click="step(1)"
+          >
+            <SkipForward />
+          </button>
+          <span class="timeline"
+            ><small>{{ clock(q.position) }}</small
+            ><input
+              aria-label="Seek narration"
+              type="range"
+              min="0"
+              :max="duration"
+              step=".1"
+              :value="q.position"
+              :disabled="!duration"
+              @input="seek(+($event.target as HTMLInputElement).value)"
+            /><small>{{ clock(duration) }}</small></span
+          >
+          <select
+            aria-label="Player speed"
+            v-model.number="speed"
+            @change="playback"
+          >
+            <option
+              v-for="v in [0.75, 0.85, 0.9, 0.95, 1, 1.1, 1.25, 1.5, 1.75, 2]"
+              :key="v"
+              :value="v"
+            >
+              {{ v }}×
+            </option>
+          </select>
+          <input
+            title="Volume"
+            aria-label="Player volume"
+            type="range"
+            min="0"
+            max="1"
+            step=".01"
+            v-model.number="volume"
+            @input="playback"
+          />
+          <button
+            title="Locate playing article"
+            aria-label="Locate playing article"
+            @click="locate()"
+          >
+            <LocateFixed />
+          </button>
+        </template>
+        <button
+          title="Listening queue"
+          aria-label="Show listening queue"
+          @click="drawer"
+        >
+          <ListMusic />
+        </button>
+        <button
+          v-if="!q.complete && !q.recover"
+          aria-label="Stop narration"
+          title="Stop narration"
+          @click="stop"
+        >
+          <Square />
+        </button>
+      </div>
+    </section>
   </Teleport>
 </template>
 <style>
@@ -399,28 +543,162 @@ defineExpose({
   padding: 6px;
   border-radius: 5px;
 }
-.voice-bar {
+.listen-bar,
+.listen-drawer,
+.play-options {
+  background: #19232f;
+  color: #e5eaf0;
+  border: 1px solid #394b61;
+  box-shadow: 0 10px 36px #0006;
+  border-radius: 14px;
+}
+.listen-bar {
   position: fixed;
+  z-index: 42;
   bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
-  width: max-content;
-  max-width: 96vw;
+  width: min(94vw, 910px);
+  padding: 10px 18px;
+}
+body:has(.listen-bar) {
+  padding-bottom: var(--player-clearance, 190px);
+}
+body:has(.listen-bar) article {
+  scroll-margin-bottom: var(--player-clearance, 190px);
+}
+.transport,
+.voice-info,
+.timeline,
+.listen-message,
+.listen-drawer li {
   display: flex;
   align-items: center;
+  gap: 8px;
+}
+.listen-message {
+  font-size: 13px;
+  color: #a4cff9;
   flex-wrap: wrap;
-  gap: 6px;
-  background: #243346;
+}
+.voice-info strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.transport {
+  flex-wrap: wrap;
+}
+.transport button,
+.listen-drawer button,
+.play-options button {
+  min-height: 36px;
+  justify-content: center;
+  padding: 5px 9px;
+}
+.transport button:disabled {
+  opacity: 0.38;
+}
+.listen-main {
+  background: #215a90;
+  border-radius: 50%;
+}
+.timeline {
+  flex: 1;
+  min-width: 140px;
+  font-variant-numeric: tabular-nums;
+}
+.timeline input {
+  min-width: 0;
+  width: 100%;
+}
+.transport > input {
+  width: 75px;
+}
+.transport select {
+  background: #223447;
+  color: #c2deff;
+  border-radius: 6px;
+  padding: 4px;
+}
+.listen-drawer {
+  position: fixed;
+  z-index: 43;
+  right: 12px;
+  top: 12px;
+  width: min(92vw, 390px);
+  padding: 18px;
+  max-height: calc(100dvh - 200px);
+  overflow: auto;
+}
+.listen-drawer li {
+  border-bottom: 1px solid #344153;
+}
+.listen-drawer .jump {
+  display: block;
+  text-align: left;
+  flex: 1;
+}
+.jump small {
+  display: block;
+  color: #95bce3;
+}
+.now {
+  background: #213951;
+}
+article[data-playing] {
+  box-shadow: inset 4px 0 #67b3ff;
+  background-image: linear-gradient(#3189dd22, #3189dd22);
+}
+article[data-playing="paused"] {
+  box-shadow: inset 4px 0 #6683a2;
+}
+.play-options {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 20;
   padding: 8px;
-  border-radius: 12px;
-  z-index: 30;
-  box-shadow: 0 3px 16px #0006;
+  min-width: 195px;
 }
-.voice-bar audio {
-  max-width: 72vw;
+.play-menu {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--blue);
 }
-body:has(.voice-bar audio[src]) {
-  padding-bottom: 110px;
+.play-menu button {
+  white-space: nowrap;
+  gap: 5px;
+  padding: 6px;
+}
+main > div:has(.play-menu) {
+  flex-wrap: wrap;
+}
+@media (max-width: 620px) {
+  .timeline {
+    order: 5;
+    flex-basis: 100%;
+  }
+  .transport {
+    gap: 2px;
+  }
+  .transport button {
+    padding: 5px;
+  }
+  .transport > input {
+    width: 44px;
+  }
+  .listen-bar {
+    padding: 8px;
+  }
+  .voice-info {
+    font-size: 13px;
+  }
+  .listen-drawer {
+    max-height: calc(100dvh - 205px);
+  }
 }
 .tools button.cached {
   color: #83daba;

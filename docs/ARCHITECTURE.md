@@ -2,7 +2,7 @@
 
 ## Implemented Phase 2C architecture
 
-[Local Kokoro narration](AUDIO.md) supersedes the earlier Azure and MP3 proposals for English audio. The authenticated backend resolves the article and streams private 24 kHz mono PCM16 WAVs. A session must verify dev ID 3 before any live audio access. Synthetic samples use a separate namespace. The model and pronunciation dictionary stay in the standalone service. Continuous listening is deferred to Phase 2D.
+[Local Kokoro narration](AUDIO.md) supersedes the earlier Azure and MP3 proposals for English audio. The authenticated backend resolves the article and streams private 24 kHz mono PCM16 WAVs. A session must verify dev ID 3 before any live audio access. Synthetic samples use a separate namespace. The model and pronunciation dictionary stay in the standalone service. [Phase 2D](LISTENING.md) adds a single browser media element, separate playback, queue and generation composables, authenticated snapshot and session routes and a seven-day recovery record in each audio database.
 
 
 ## Current landscape (observed/reported)

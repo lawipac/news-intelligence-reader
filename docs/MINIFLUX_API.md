@@ -234,3 +234,24 @@ Miniflux 2.3.5, verified dev account ID 3, entry 6921. The isolated Firefox run 
 A second check used the permanent Reader gate and existing interactive dev configuration with an isolated cache and GET-only upstream guard. The audio API rejected the unverified session. After identity verification, generation took 135.9 ms and reuse took 11.1 ms. Authenticated WAV byte ranges returned the RIFF header. Four upstream GETs, no writes. Entry 6921 remained unread and unstarred.
 
 These are individual worker timings excluding queue wait, browser startup and polling. They are not end-to-end latency guarantees. No article text, recordings or credentials are included. Regression checks passed for 130 backend tests, 9 frontend unit tests and 12 mocked Firefox tests, including denial after a new login until re-verification, a disabled flag and the wrong account ID.
+
+## Phase 2D.7 live queue verification
+
+The approved Firefox run used Miniflux 2.3.5, dev ID 3, local Kokoro CUDA FP32 and an isolated Reader with a temporary empty cache. The Reader had no write client. A request hook allowed only GET requests to the configured Miniflux host. All queue edits, settings, playback progress and regeneration were local.
+
+- [x] Played five distinct unread entries in order (6979, 6978, 6977, 6976, 6974). Four preparation requests served the next four articles. Playback stopped at completion.
+- [x] Measured 46.850 seconds of recordings at native speed. At 2× playback with a 1,200 ms setting, the four browser transition gaps were 1,235, 1,236, 1,236 and 1,233 ms.
+- [x] Verified each active row stayed between the toolbar and player in a 1120 × 630 viewport. After manual scrolling, automatic following resumed. The final three rows ended 12 pixels above the player.
+- [x] Replayed from cache, paused and regenerated. The paused source stayed intact. Next and Previous selected the replacement on return.
+- [x] Switched categories without changing the queue. Removed the fourth item and appended the same filter. Only the missing ID was appended.
+- [x] Reloaded without autoplay. The edited order survived and resumed at the saved 2.0-second position. Stop and Clear removed the playback source and saved queue respectively.
+- [x] Independently fetched and compared status and starred flags by ID before and after. All 85 entries matched, with zero new or missing IDs.
+
+| Account measure | Before | After |
+|---|---:|---:|
+| Total entries | 85 | 85 |
+| Unread | 84 | 84 |
+| Read | 1 | 1 |
+| Starred | 10 | 10 |
+
+The verification harness recorded 26 upstream GETs and zero writes. Normal authentication timestamps and server logs may change. The temporary Reader and cache were removed. No live article text, audio or credentials are included in the repository.

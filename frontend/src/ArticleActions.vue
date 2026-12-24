@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  ListPlus,
   Play,
   Pause,
   TriangleAlert,
@@ -12,9 +13,13 @@ import {
 } from "@lucide/vue";
 import { localTime, stamp, type Entry } from "./feed";
 import type { Action } from "./useEntryActions";
+import { ref } from "vue";
+const options = ref(false);
 const props = defineProps<{
   audio?: {
     run: (id: number, force?: boolean) => void;
+    add: (id: number, next?: boolean) => void;
+    preparing?: number;
     status: Record<number, string>;
     active?: number;
     paused: boolean;
@@ -87,6 +92,23 @@ const actions = ["star", "status"] as const;
     </div>
     <div class="tools">
       <template v-if="audio">
+        <div class="play-menu">
+          <button
+            aria-label="Queue actions"
+            title="Queue actions"
+            :aria-expanded="options"
+            @click="options = !options"
+          >
+            <ListPlus />
+          </button>
+          <div v-if="options" class="play-options" @click="options = false">
+            <button style="width: auto" @click="audio.add(item.id, true)">
+              Play next</button
+            ><button style="width: auto" @click="audio.add(item.id)">
+              Add to queue
+            </button>
+          </div>
+        </div>
         <button
           class="voice-action"
           :class="audio.status[item.id]"

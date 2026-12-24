@@ -275,3 +275,66 @@ def test_dev_audio_authorization(client, monkeypatch, account, enabled):
     assert client.get(url).status_code == 200
     reader.account_id = 1
     assert client.get(url).status_code == 404
+
+
+def test_snapshot_and_recovery(audio):
+    c, fake, _, item = audio
+    url = "/api/listening/"
+    snap = c.get(url + "snapshot?view=all").json()
+    assert len(snap["rows"]) == 49 and not snap["partial"] and not fake.calls
+    assert all(set(row) == {"id", "title"} for row in snap["rows"])
+    assert c.get(url + "snapshot?view=all&category=0").status_code == 422
+    assert c.put(
+        "/api/audio/preferences", json={"queue_limit": 3, "gap_ms": 0}
+    ).is_success
+    limited = c.get(url + "snapshot?view=all").json()
+    assert limited["partial"] and len(limited["rows"]) == 3
+    progress = {
+        "rows": [{"id": item["id"]}],
+        "current": item["id"],
+        "position": 2.1,
+        "listened": 3,
+    }
+    assert (
+        c.put(url + "session", json=progress, headers={"x-reader": ""}).status_code
+        == 403
+    )
+    assert c.put(url + "session", json=progress).is_success
+    assert c.get(url + "session").json()["queue"]["position"] == 2.1
+    assert c.get(url + "resolve/" + str(item["id"])).is_success
+    assert (
+        c.put(
+            url + "session", json={**progress, "rows": progress["rows"] * 2}
+        ).status_code
+        == 422
+    )
+    assert (
+        c.put(
+            url + "session",
+            json={**progress, "rows": [{"id": 55555}], "current": 55555},
+        ).status_code
+        == 409
+    )
+    assert not fake.calls
+
+
+def test_queue_expiry_and_cache(tmp_path):
+    from app.listening import restore
+
+    cache = Cache(tmp_path)
+    with cache.db:
+        cache.db.execute("INSERT INTO listening VALUES(1,0,'{}')")
+    assert restore(cache.db) is None
+    item = SimpleNamespace(id=1, title="Test title", excerpt="Example text")
+    assert briefing(item, Preferences()) == briefing(
+        item, Preferences(gap_ms=100, reverse=True, queue_limit=30)
+    )
+    cache.db.close()
+
+
+def test_cached_play_returns_without_polling(audio):
+    c, provider, path, _ = audio
+    first = finish(c, c.post(path).json())
+    result = c.post(path).json()
+    assert result["state"] == "ready"
+    assert result["clip"] == first["clip"] and provider.calls == 1
