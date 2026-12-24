@@ -24,12 +24,15 @@ test("measure cached controls with synthetic local speech", async ({
   );
   const headers = { origin, "x-reader": "1" };
   const rows = (await (await page.request.get("/api/entries")).json()).items;
-  for (let i = 0; i < 4; i++) {
-    if (i === 3) {
+  const trials = 20;
+  const idle: number[][] = [],
+    loaded: number[][] = [];
+  for (let i = 0; i < trials * 2; i++) {
+    if (i >= trials) {
       const ids = rows.slice(12, 29).map((r: { id: number }) => r.id);
       const started = await page.request.post("/api/preparation", {
         headers,
-        data: { ids },
+        data: { ids, force: true, confirmed: ids.length },
       });
       expect(started.ok()).toBeTruthy();
       await expect
@@ -67,11 +70,8 @@ test("measure cached controls with synthetic local speech", async ({
       await expect(audio).toHaveAttribute("data-elapsed", /^[0-9]+$/);
       measured.push(Number(await audio.getAttribute("data-elapsed")));
     }
-    console.log(
-      i === 3 ? "Under load ms" : "Firefox control times ms",
-      measured,
-    );
-    if (i === 3) {
+    (i >= trials ? loaded : idle).push(measured);
+    if (i >= trials) {
       const b = (await (await page.request.get("/api/preparation")).json())
         .batches[0];
       expect(b.state).toBe("running");
@@ -85,5 +85,24 @@ test("measure cached controls with synthetic local speech", async ({
     }
     expect(await audio.evaluate((a: HTMLAudioElement) => a.paused)).toBeFalsy();
     await page.getByRole("button", { name: "Stop narration" }).click();
+  }
+  for (const [name, results] of [
+    ["idle", idle],
+    ["loaded", loaded],
+  ] as const) {
+    for (const [i, action] of ["play", "pause", "resume"].entries()) {
+      const values = results.map((row) => row[i]).sort((a, b) => a - b);
+      console.log(
+        name,
+        action,
+        "ms",
+        JSON.stringify({
+          count: values.length,
+          median: (values[9] + values[10]) / 2,
+          p95: values[18],
+          max: values[19],
+        }),
+      );
+    }
   }
 });

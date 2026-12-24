@@ -19,6 +19,11 @@ test("queue follows playback, supports recovery and stays stable", async ({
   page,
 }) => {
   await setup(page);
+  await button(page, "Audio settings").click();
+  await page.getByText("Audio diagnostics", { exact: true }).click();
+  await expect(page.getByText(/Reader API v2/)).toBeVisible();
+  await expect(page.getByText(/Free disk/)).toBeVisible();
+  await button(page, "Close audio settings").click();
   const first = page.locator("article").first();
   const prepares: string[] = [];
   page.on("request", (r) => {

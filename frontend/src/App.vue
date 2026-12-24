@@ -63,8 +63,25 @@ const modeLabel = computed(() =>
         : "Interactive",
 );
 
-type Identity = {
+type AudioSupport = {
   audio?: boolean;
+  api_version?: number;
+  capabilities?: Record<string, boolean>;
+};
+const audioMismatch = ref(false);
+function configureAudio(info: AudioSupport) {
+  const compatible =
+    info.api_version === 2 &&
+    [
+      "audio",
+      "audio_preparation",
+      "batch_regeneration",
+      "audio_diagnostics",
+    ].every((feature) => info.capabilities?.[feature] === true);
+  audioMismatch.value = !!info.audio && !compatible;
+  audioEnabled.value = !!info.audio && compatible;
+}
+type Identity = AudioSupport & {
   account: string;
   version: string;
   remaining: number;
@@ -225,14 +242,15 @@ async function auth(action: string) {
   busy.value = true;
   error.value = "";
   try {
-    const session = await api<{
-      audio?: boolean;
-      editable: boolean;
-      writeMode?: string;
-      target?: number | null;
-      source: string;
-      remaining?: number;
-    }>(
+    const session = await api<
+      AudioSupport & {
+        editable: boolean;
+        writeMode?: string;
+        target?: number | null;
+        source: string;
+        remaining?: number;
+      }
+    >(
       "auth/" + action,
       action === "session"
         ? undefined
@@ -244,7 +262,7 @@ async function auth(action: string) {
       clear();
       return;
     }
-    audioEnabled.value = !!session.audio;
+    configureAudio(session);
     live.value = session.source === "live";
     if (live.value) expireAfter(session.remaining ?? 28800);
     preview.value = session.source === "preview";
@@ -355,7 +373,7 @@ async function load(append = false, force = false) {
       const info = await read<Identity>("connection");
       if (current !== generation) return;
       identity.value = info;
-      audioEnabled.value = !!info.audio;
+      configureAudio(info);
       expireAfter(info.remaining);
     }
     const categoryRead = append
@@ -963,6 +981,11 @@ onUnmounted(() => {
         <button @click="beginning">Return to beginning</button>
       </div>
       <p v-if="freshness" role="status" class="meta">{{ freshness }}</p>
+      <p v-if="audioMismatch" role="alert">
+        Audio controls require a compatible Reader backend. Restart the Reader
+        backend and refresh this page. If this persists, rebuild the frontend
+        from the same version.
+      </p>
       <div v-if="error" role="alert">
         {{ error }} <button :disabled="blocked" @click="retry()">Retry</button>
       </div>

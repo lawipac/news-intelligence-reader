@@ -516,3 +516,142 @@ def test_storage_pressure_and_legacy(tmp_path):
     c.save(Preferences(gb=1))
     assert c.get(uid) and not c.get(second)
     c.db.close()
+
+
+def test_audio_contract_diagnostics_and_cache_outage(audio, monkeypatch):
+    c, f, path, item = audio
+    data = c.get("/api/auth/session").json()
+    assert data["api_version"] == 2 and data["capabilities"]["audio_preparation"]
+    job = finish(c, c.post(path).json())
+    f.offline = True
+    assert c.get("/api/audio/system").json() == {"ready": False}
+    assert finish(c, c.post(path).json())["clip"] == job["clip"]
+    import shutil
+
+    def unavailable(_):
+        raise OSError("private path")
+
+    monkeypatch.setattr(shutil, "disk_usage", unavailable)
+    result = c.get("/api/audio/diagnostics")
+    d = result.json()
+    assert d["free_bytes"] is None and d["pending"] == d["active_batches"] == 0
+    assert d["metrics"]["hit"]["count"] == 1 and d["voice"] == "bf_emma"
+    assert item["title"] not in result.text and "private path" not in result.text
+    c.post("/api/auth/logout")
+    assert c.get("/api/audio/diagnostics").status_code == 401
+
+
+def test_storage_failure_and_repair(audio, monkeypatch):
+    import shutil
+
+    c, _f, path, _ = audio
+    old = finish(c, c.post(path).json())["clip"]
+    with monkeypatch.context() as fault:
+        fault.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=1))
+        failed = finish(c, c.post(path + "/regenerate").json())
+        assert failed["state"] == "failed" and failed["previous"] == old
+    assert finish(c, c.post(path).json())["clip"] == old
+    cache = m.current_audio().cache
+    file = cache.folder / (old + ".wav")
+    file.write_bytes(b"x" * file.stat().st_size)
+    assert c.get("/api/audio/" + old).status_code == 404
+    fixed = finish(c, c.post(path).json())
+    assert fixed["clip"] != old and not fixed["hit"]
+    (cache.folder / (fixed["clip"] + ".wav")).unlink()
+    assert not finish(c, c.post(path).json())["hit"]
+    assert not list(cache.folder.glob("*.part"))
+
+
+@pytest.mark.parametrize("size", [10, 50, 100, 500])
+def test_queue_scale(audio, monkeypatch, size):
+    from app import mock_miniflux as samples
+
+    c, f, _, _ = audio
+    rows = [
+        dict(
+            samples.initial[0],
+            id=i + 1,
+            status="unread",
+            title=f"Report number {i + 1}",
+        )
+        for i in range(size)
+    ]
+    monkeypatch.setattr(samples, "initial", rows)
+    snapshot = c.get("/api/listening/snapshot?view=unread").json()
+    assert not snapshot["partial"] and len(snapshot["rows"]) == size
+    ids = [r["id"] for r in snapshot["rows"]]
+    assert ids == list(range(1, size + 1))
+    saved = {
+        "rows": [{"id": i, "state": "waiting"} for i in ids],
+        "current": size,
+        "position": 1,
+        "listened": 10,
+    }
+    assert c.put("/api/listening/session", json=saved).is_success
+    assert c.get("/api/listening/session").json()["queue"]["rows"] == saved["rows"]
+    assert f.calls == 0
+
+
+def test_competing_batches_and_lost_play_response(audio):
+    c, f, path, item = audio
+    ids = [item["id"]]
+    payload = {"ids": ids}
+    first = c.post("/api/preparation", json=payload).json()["id"]
+    second = c.post("/api/preparation", json=payload).json()["id"]
+    c.post(path)  # simulate losing the reply
+    replay = finish(c, c.post(path).json())
+    assert wait_batch(c, first)["failed"] == wait_batch(c, second)["failed"] == 0
+    assert replay["state"] == "ready" and f.calls == 1
+    assert c.get("/api/audio/diagnostics").json()["pending"] == 0
+
+
+def test_reconcile_interrupted_publication(tmp_path, monkeypatch):
+    from app.audio import Audio
+    from app.preparation import Selection
+
+    monkeypatch.setenv("READER_DATA_DIR", str(tmp_path))
+
+    async def simulate():
+        a = Audio(httpx.MockTransport(Fake()))
+        item = SimpleNamespace(
+            id=1, title="Trial", excerpt="The new bridge opened today."
+        )
+        a.remember([item])
+        b = a.preparation.create(Selection(ids=[1]), "owner")
+        with a.cache.db:
+            a.cache.db.execute(
+                "UPDATE work SET state='working',lease=?", (time.time() + 120,)
+            )
+        key, q, _ = briefing(item, a.cache.p)
+        a.cache.publish(1, key, q, "id", "rev", fixture_wav())
+        await a.close()
+        a = Audio(httpx.MockTransport(Fake()))
+        try:
+            assert a.preparation.get(b)["state"] == "done"
+            assert a.preparation.summary()["batches"][0]["ready"] == 1
+            assert a.cache.stats()["count"] == 1
+        finally:
+            await a.close()
+
+    asyncio.run(simulate())
+
+
+def test_range_lease_coalesces_disk_updates(tmp_path):
+    c = Cache(tmp_path)
+    try:
+        item = SimpleNamespace(
+            id=1, title="Morning news", excerpt="The wind has dropped."
+        )
+        sig, q, _ = briefing(item, c.p)
+        uid = c.publish(1, sig, q, "id", "rev", fixture_wav())
+        c.pin(uid)
+        writes = c.db.total_changes
+        c.leases[uid] -= 1
+        expires = c.leases[uid]
+        c.pin(uid)
+        assert c.leases[uid] > expires and c.db.total_changes == writes
+        c.leases[uid] -= 10
+        c.pin(uid)
+        assert c.db.total_changes == writes + 1
+    finally:
+        c.db.close()

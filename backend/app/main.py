@@ -91,7 +91,7 @@ def session_info():
     return {
         "authenticated": True,
         **(
-            {"audio": True}
+            audio.capabilities()
             if type(source) is mf.SampleReader and audio_allowed()
             else {}
         ),
@@ -289,7 +289,7 @@ async def connection(request: Request):
                 read=upstream,
             )
         current_audio()
-        info = {**info, "audio": True}
+        info = {**info, **audio.capabilities()}
     verified.add(key)
     return {**info, "remaining": max(0, int(sessions.get(key, 0) - clock()))}
 

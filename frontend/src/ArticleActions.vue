@@ -13,7 +13,7 @@ import {
 } from "@lucide/vue";
 import { localTime, stamp, type Entry } from "./feed";
 import type { Action } from "./useEntryActions";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 const options = ref(false);
 const props = defineProps<{
   audio?: {
@@ -59,13 +59,15 @@ function history(action: "star" | "status") {
     .map(([name, time]) => name + " " + localTime(time))
     .join("\n");
 }
+// A queue transition should invalidate only the former and current controls.
+const isPlayingArticle = computed(() => props.audio?.active === props.item.id);
 function playTitle() {
   const a = props.audio,
     id = props.item.id;
   if (a?.status[id] === "generating") return "Generating narration";
   if (a?.status[id] === "failed") return "Narration failed - retry";
   if (a?.status[id] === "outdated") return "Refresh outdated narration";
-  if (a?.active === id)
+  if (a && isPlayingArticle.value)
     return a.paused ? "Resume narration" : "Pause narration";
   return a?.status[id] === "cached"
     ? "Play cached narration"
@@ -125,7 +127,7 @@ const actions = ["star", "status"] as const;
             class="animate-spin"
           /><TriangleAlert
             v-else-if="audio.status[item.id] === 'failed'"
-          /><Pause v-else-if="audio.active === item.id && !audio.paused" /><Play
+          /><Pause v-else-if="isPlayingArticle && !audio.paused" /><Play
             v-else
           />
         </button>

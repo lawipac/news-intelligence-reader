@@ -277,3 +277,22 @@ Four initial Emma recordings took 862 ms including polling. Changing to Daniel a
 | Starred | 10 | 10 |
 
 The full ID sets matched. No individual read or starred state changed. The harness counted 16 Miniflux GETs and zero upstream writes. Authentication timestamps and ordinary server logs may change. Temporary credentials for the local session and the test cache were discarded. No live content or tokens are stored here.
+
+## Phase 2F.8 live read-only acceptance
+
+**Passed and accepted at Phase 2F.9.** The four measured transitions added 29–41 ms beyond the configured pause. The 12-item batch completed without failures. The [synthetic benchmarks](AUDIO_ACCEPTANCE.md#local-results) use larger trial sets and are reported separately.
+
+Both isolated Firefox runs verified Miniflux 2.3.5, username dev and account ID 3 before reading entries. The Reader write client was disabled and the upstream request guard allowed only GET requests to the configured HTTPS host. Each run compared the full entry ID set and each ID's read and starred states before and after. Both comparisons found zero changes.
+
+| Measure | Before each run | After each run |
+| --- | ---: | ---: |
+| Articles | 94 | 94 |
+| Unread | 93 | 93 |
+| Read | 1 | 1 |
+| Starred | 10 | 10 |
+
+The first run verified API v2 diagnostics, the dev preparation dialog and a disabled schedule. All four Emma recordings were reused after switching to Daniel. Only the two selected recordings were replaced. Twelve additional recordings used Daniel. The batch paused after five and resumed to completion. Preparation did not autoplay. Three idle cached starts took 80, 30 and 23 ms, with one 39 ms start during generation. Pause and resume took 2–3 ms.
+
+The first timing assertion counted six playing events for five distinct clips and five endings. The second run logged the seek and repeat playing event on the same first clip at 2.069 seconds after explicit resume. Counting starts by clip gave five ordered starts and five endings, no media errors and four gaps of 1,241, 1,229, 1,230 and 1,236 ms including the 1,200 ms pause. All five highlights were visible. Shift+X cleared the saved queue.
+
+Across both runs the guard counted 56 upstream GET requests and zero writes. Normal server logs and authentication timestamps may change. The test used temporary local sessions, queue storage and Kokoro caches. No article text, live recordings or credentials were retained in this report.

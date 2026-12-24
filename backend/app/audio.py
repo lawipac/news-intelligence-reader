@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import sqlite3
 import time
 import wave
@@ -18,6 +19,19 @@ from . import history
 from .audio_cache import Cache, Preferences, briefing, signature
 from .dispatch import Dispatcher
 from .preparation import Preparation, preparation_routes
+
+
+def capabilities():
+    return {
+        "audio": True,
+        "api_version": 2,
+        "capabilities": {
+            "audio": True,
+            "audio_preparation": True,
+            "batch_regeneration": True,
+            "audio_diagnostics": True,
+        },
+    }
 
 
 class Batch(BaseModel):
@@ -233,6 +247,27 @@ class Audio:
 
 def routes(current):
     router = APIRouter()
+
+    @router.get("/audio/diagnostics")
+    async def diagnostics():
+        a = current()
+        c = a.cache
+        try:
+            free = shutil.disk_usage(c.folder).free
+        except OSError:
+            free = None
+        return {
+            "api_version": capabilities()["api_version"],
+            "free_bytes": free,
+            "voice": c.p.voice,
+            "mix": c.p.mix,
+            "active_batches": c.db.execute(
+                "SELECT COUNT(*) FROM batches WHERE state='running'"
+            ).fetchone()[0],
+            "pending": len(a.pending),
+            "metrics": a.worker.metrics(),
+            "cache": c.stats(),
+        }
 
     @router.get("/audio/system")
     async def system():

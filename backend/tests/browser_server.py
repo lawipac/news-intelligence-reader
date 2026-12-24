@@ -15,7 +15,7 @@ writes = "--writes" in sys.argv or interactive
 development = "--development" in sys.argv
 preview = "--preview" in sys.argv
 os.environ.update(
-    READER_TTS_ENABLED=str(sys.argv[1:] == ["--kokoro"]),
+    READER_TTS_ENABLED=str(sys.argv[1:] in (["--kokoro"], ["--endurance"])),
     READER_KOKORO_BASE_URL="http://127.0.0.1:8880",
     READER_WRITE_MODE="disabled",
     READER_WRITE_TEST_ENTRY_ID="",
@@ -26,7 +26,27 @@ os.environ.update(
     READER_READ_ONLY_PREVIEW=str(preview),
     READER_READ_ONLY=str(preview or development),
 )
-if sys.argv[1:] == ["--queue"]:
+if sys.argv[1:] == ["--endurance"]:
+    from datetime import UTC, datetime, timedelta
+
+    from app import mock_miniflux as sample
+
+    now = datetime.now(UTC)
+    # Use only the six original English briefs with unique spoken edition numbers.
+    sample.initial = [
+        dict(
+            sample.initial[i % 6],
+            id=i + 1,
+            title=f"Report {i + 1}. {sample.stories[i % 6][1]}",
+            content=sample.stories[i % 6][2]
+            + " The next update will follow later this afternoon.",
+            url=None,
+            status="unread",
+            published_at=(now - timedelta(minutes=i)).isoformat(),
+        )
+        for i in range(500)
+    ]
+elif sys.argv[1:] == ["--queue"]:
     import io
     import wave
 
@@ -97,7 +117,7 @@ uvicorn.run(
     else 8082
     if preview
     else 8082
-    if sys.argv[1:] == ["--kokoro"]
+    if sys.argv[1:] in (["--kokoro"], ["--endurance"])
     else 8081,
     access_log=False,
 )

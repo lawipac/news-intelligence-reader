@@ -1,5 +1,33 @@
 # News Intelligence Reader
 
+## Phase 2 completed | English narration and continuous playback
+
+The Reader uses standalone local Kokoro for English headlines and excerpts. Choose **Play All** for a listening queue or **Prepare** to generate audio without starting playback. Listening leaves read and starred states alone. Live audio remains restricted to the verified Miniflux dev account (ID 3). Scheduled preparation is off by default.
+
+### Phase 2 achievements and checklist
+
+- [x] **2A–2B** Standalone GPU speech service, voice audition, English normalization and pronunciation controls
+- [x] **2C** [Authenticated playback](docs/AUDIO.md), global voice preferences and explicit regeneration
+- [x] **2D** [Continuous playback](docs/LISTENING.md), queue editing, keyboard shortcuts, highlighting and recovery
+- [x] **2E** [Background preparation](docs/PREPARATION.md), priority scheduling, voice preservation and storage limits
+- [x] **2F.1–2F.5** API compatibility checks, audio diagnostics, failure recovery and 500-item queue tests
+- [x] **2F.6** [Performance and endurance acceptance](docs/AUDIO_ACCEPTANCE.md) with two full-length Firefox sessions
+- [x] **2F.7** Owner approved English listening quality
+- [x] **2F.8** [Live dev verification](docs/MINIFLUX_API.md#phase-2f8-live-read-only-acceptance) with 94 unchanged entries, 56 upstream GETs and zero writes
+- [x] **2F.9** Owner approved Phase 2 closure
+
+### Final benchmarks
+
+| Measurement | Result |
+| --- | --- |
+| Completed speech at 1× | 60 min 2.7 s across 251 articles in order |
+| Transition overhead, p95 | 73 ms beyond the configured pause |
+| Cached startup, p95 | 139 ms idle and 128 ms during regeneration |
+| 100 short synthetic reports | 8.372 s to generate and 98 ms to reuse |
+| Live cached startup | 23–80 ms idle and 39 ms during preparation |
+
+The synthetic results come from Firefox and local Kokoro on an RTX 5070. The [acceptance report](docs/AUDIO_ACCEPTANCE.md) distinguishes browser timings from server measurements and records outliers. Upgrade the backend and frontend together. Restart the matching Reader backend and refresh the browser after upgrading. Phase 3 remains a separate decision.
+
 ## Phase 2E completed | Background audio preparation
 
 Use **Prepare** next to Play All in the [sample Reader](docs/LISTENING.md) or after verification of the Miniflux dev account (ID 3). Choose **Prepare missing** to fill gaps without playing anything. Existing recordings keep their voices until you explicitly regenerate them. Scheduled preparation starts disabled.

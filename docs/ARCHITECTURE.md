@@ -1,9 +1,19 @@
 # Architecture and decision record
 
-## Implemented Phase 2C architecture
+## English audio architecture
 
 [Local Kokoro narration](AUDIO.md) supersedes the earlier Azure and MP3 proposals for English audio. The authenticated backend resolves the article and streams private 24 kHz mono PCM16 WAVs. A session must verify dev ID 3 before any live audio access. Synthetic samples use a separate namespace. The model and pronunciation dictionary stay in the standalone service. [Phase 2D](LISTENING.md) adds a single browser media element, separate playback, queue and generation composables, authenticated snapshot and session routes and a seven-day recovery record in each audio database.
 
+
+### Audio compatibility and recovery
+
+An audio-enabled sample session or verified dev connection advertises API version 2 and four capabilities for audio, preparation, batch regeneration and diagnostics. The browser disables unsupported audio controls and explains how to restart and refresh. Article reading remains available. The server still enforces authorization on each route. GET /api/audio/diagnostics returns a bounded snapshot of local counts, storage, saved narrator and timing summaries. Opening settings also checks Studio health. No background health polling or automatic restart is introduced.
+
+A single Reader process owns each audio directory. [Phase 2E preparation](PREPARATION.md) uses the same guarded audio service as direct playback. On restart it reconciles work against valid published files. A completely published batch is finished even if shutdown interrupted the final state update. Unfinished batches require explicit intervention.
+
+### Bilingual extension review only
+
+The existing English keys include a language prefix, mode and article ID inside an account-specific directory. Preserve those keys unchanged. A future language needs its own namespace, voice preferences, provider identity and versioned translation metadata. The current queue uses unique article IDs. For paired narration, keep one row per article and represent language order and resume position within that row. Before adding another language, extend job deduplication, per-language status, storage protection, cancellation and recovery tests. The current English-only settings and queue schema do not implement bilingual playback. No translator, schema migration or second voice provider was added in Phase 2F.
 
 ## Current landscape (observed/reported)
 Miniflux already aggregates RSS and uses PostgreSQL. The owner previously developed a separate AI Worker using English/Chinese summaries and relevance scores with a scheduled task. Its availability and interface today are unverified. No access to its code or database is required for Phase 1.

@@ -206,7 +206,13 @@ class Cache:
 
     def pin(self, key, lease=True):
         if lease:
-            self.leases[key] = time.monotonic() + 120
+            now = time.monotonic()
+            previous = self.leases.get(key, 0)
+            self.leases[key] = now + 120
+            # Playback admission and HTTP range reads commonly arrive together.
+            # Keep full protection without committing another timestamp per range.
+            if previous > now + 115:
+                return
         with self.db:
             self.db.execute("UPDATE clips SET used=? WHERE id=?", (time.time(), key))
 
@@ -219,7 +225,14 @@ class Cache:
     def prune(self, clear=False, reserve=0, protect=None):
         size = self.stats()["bytes"] + reserve
         limit = self.p.gb * 10**9
-        free = shutil.disk_usage(self.folder).free
+        try:
+            free = shutil.disk_usage(self.folder).free
+        except OSError:
+            if reserve:
+                raise
+            if not clear:
+                return
+            free = 0
         target = int(limit * 0.85) if size >= limit * 0.95 else limit
         now = time.monotonic()
         self.leases = {k: v for k, v in self.leases.items() if v > now}

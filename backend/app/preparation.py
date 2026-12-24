@@ -72,9 +72,22 @@ class Preparation:
                     "ready" if published else "failed",
                     None if published else "Interrupted. Check before retrying.",
                 )
+        self.finish_published()
         row = db.execute("SELECT * FROM schedule").fetchone()
         self.plan = Schedule.model_validate_json(row["value"]) if row else Schedule()
         self.due = row["due"] if row else 0
+
+    def finish_published(self):
+        # A pause or crash may land between publishing the final file and
+        # marking the batch complete. Do not leave an empty Resume action.
+        with self.db:
+            self.db.execute("""
+                UPDATE batches SET state='done', reason=''
+                WHERE state='paused' AND NOT EXISTS (
+                  SELECT 1 FROM work WHERE batch=batches.id
+                  AND state NOT IN ('cached','ready')
+                )
+            """)
 
     def bind(self, source, authorized, *, read=None):
         self.read = read
@@ -272,6 +285,9 @@ class Preparation:
                     (b,),
                 )
             self.change(b, "paused", "Preparation interrupted")
+        finally:
+            if self.get(b)["state"] == "paused":
+                self.finish_published()
 
     async def process(self, batch, i, key):
         b = batch["id"]

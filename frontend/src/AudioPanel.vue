@@ -107,6 +107,17 @@ type Pref = {
   gb: number;
 };
 type Stats = { bytes: number; limit: number; count: number };
+type Diagnostics = {
+  api_version: number;
+  free_bytes: number | null;
+  voice: string;
+  mix?: string;
+  active_batches: number;
+  pending: number;
+  metrics: Record<string, { median: number; p95: number }>;
+  cache: Stats;
+};
+const diagnostics = ref<Diagnostics>();
 type System = {
   ready: boolean;
   device: string;
@@ -117,13 +128,20 @@ type System = {
 async function settings() {
   problem.value = "";
   prefs.value = undefined;
+  diagnostics.value = undefined;
+  system.value = undefined;
+  stats.value = undefined;
   voices.value = [];
   dialog.value?.showModal();
   try {
     prefs.value = await props.api<Pref>("audio/preferences");
-    stats.value = await props.api<Stats>("audio/cache");
+    diagnostics.value = await props.api<Diagnostics>("audio/diagnostics");
+    stats.value = diagnostics.value.cache;
     system.value = await props.api<System>("audio/system");
-    voices.value = await props.api<string[]>("audio/voices");
+    if (system.value.ready)
+      voices.value = await props.api<string[]>("audio/voices");
+    else
+      problem.value = "Kokoro unavailable. Cached recordings can still play.";
   } catch (e) {
     problem.value = (e as Error).message;
   }
@@ -195,20 +213,50 @@ defineExpose({
           <X />
         </button>
       </div>
-      <p v-if="system" class="meta">
-        {{
-          system.ready
-            ? "Kokoro · " +
-              (system.gpu || system.device) +
-              " · " +
-              system.precision +
-              " · " +
-              system.voices +
-              " voices"
-            : "Kokoro unavailable"
-        }}
-        · WAV 24 kHz
+      <p v-if="system?.ready" class="meta">
+        Kokoro · {{ system.gpu || system.device }} · {{ system.precision }} ·
+        {{ system.voices }} voices · WAV 24 kHz
       </p>
+      <details v-if="diagnostics" class="meta">
+        <summary>Audio diagnostics</summary>
+        <p>Reader API v{{ diagnostics.api_version }} · Compatible</p>
+        <p>
+          Saved voice · {{ diagnostics.voice
+          }}{{ diagnostics.mix ? " + " + diagnostics.mix : "" }}
+        </p>
+        <p v-if="stats">
+          {{ stats.count }} recordings · {{ (stats.bytes / 1e6).toFixed(1) }} MB
+          of {{ stats.limit / 1e9 }} GB
+        </p>
+        <p>
+          Free disk ·
+          {{
+            diagnostics.free_bytes === null
+              ? "Unavailable"
+              : (diagnostics.free_bytes / 1e9).toFixed(1) + " GB"
+          }}
+        </p>
+        <p>
+          {{ diagnostics.active_batches }} active batches ·
+          {{ diagnostics.pending }} pending audio jobs
+        </p>
+        <p
+          v-for="(label, key) in { synthesis: 'Synthesis', hit: 'Cache hit' }"
+          :key="key"
+        >
+          {{ label }} ·
+          {{
+            diagnostics.metrics[key]
+              ? "median " +
+                diagnostics.metrics[key].median +
+                " ms · p95 " +
+                diagnostics.metrics[key].p95 +
+                " ms"
+              : "No measurements yet"
+          }}
+        </p>
+        <small>Snapshot when settings opened</small>
+      </details>
       <p role="alert" v-if="problem">{{ problem }}</p>
       <form v-if="prefs" @submit.prevent="save">
         <label
