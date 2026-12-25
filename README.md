@@ -1,5 +1,19 @@
 # News Intelligence Reader
 
+## Phase 3A Translation Studio
+
+**Completed through 3A.8.** The standalone local Studio translates synthetic English headlines and excerpts into Simplified Chinese. Qwen3-8B Q4_K_M is the permanent default. Tencent HY-MT1.5-7B is available for manual regeneration. Reader integration and Mandarin playback await separate approval.
+
+### Phase 3A achievements and checklist
+
+- [x] **3A.1–3A.2** Selected two local models and installed the isolated CUDA Studio.
+- [x] **3A.3–3A.5** Added both providers, glossary editing, cached versions, blind A/B comparison and weighted scoring.
+- [x] **3A.6** Benchmarked both models on 100 synthetic news pairs after mocked tests.
+- [x] **3A.7** Completed all 100 human evaluations. Qwen scored 4.7730/5 and Tencent 4.6665/5. Preferences were 51 Qwen, 33 Tencent, 15 ties and one rejection of both.
+- [x] **3A.8** Added validation, bounded retry, historical warnings, evaluation progress and a results dashboard. Verified preservation of 224 translation versions, 100 ratings and two preference records.
+
+Fresh validation accepted 100/100 Qwen and 94/100 Tencent pairs. Median warm generation took 261.5 ms and 264 ms respectively. Cached English playback started in 3–43 ms during inference. See the [evaluation report](docs/TRANSLATION_ACCEPTANCE.md) for category scores, timing boundaries, known semantic errors and local setup.
+
 ## Phase 2 completed | English narration and continuous playback
 
 The Reader uses standalone local Kokoro for English headlines and excerpts. Choose **Play All** for a listening queue or **Prepare** to generate audio without starting playback. Listening leaves read and starred states alone. Live audio remains restricted to the verified Miniflux dev account (ID 3). Scheduled preparation is off by default.
@@ -26,7 +40,7 @@ The Reader uses standalone local Kokoro for English headlines and excerpts. Choo
 | 100 short synthetic reports | 8.372 s to generate and 98 ms to reuse |
 | Live cached startup | 23–80 ms idle and 39 ms during preparation |
 
-The synthetic results come from Firefox and local Kokoro on an RTX 5070. The [acceptance report](docs/AUDIO_ACCEPTANCE.md) distinguishes browser timings from server measurements and records outliers. Upgrade the backend and frontend together. Restart the matching Reader backend and refresh the browser after upgrading. Phase 3 remains a separate decision.
+The synthetic results come from Firefox and local Kokoro on an RTX 5070. The [acceptance report](docs/AUDIO_ACCEPTANCE.md) distinguishes browser timings from server measurements and records outliers. Upgrade the backend and frontend together. Restart the matching Reader backend and refresh the browser after upgrading. Reader integration remains a separate decision.
 
 ## Phase 2E completed | Background audio preparation
 
