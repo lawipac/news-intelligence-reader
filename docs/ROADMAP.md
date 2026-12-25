@@ -1,6 +1,6 @@
 # Roadmap and stage gates
 
-Phase 1B.3A through 1B.3F are complete. See the [completion checklist](../README.md#phase-1b3-completion-checklist) and [live results](MINIFLUX_API.md#phase-1b3-live-verification). Phase 2C.1-2C.6 are complete. [Local Kokoro audio](AUDIO.md) is enabled for verified dev ID 3. [Phase 2D.1–2D.7](../README.md#phase-2d-achievements-and-checklist) are complete. [Phase 2E.1–2E.9](PREPARATION.md) is complete. Live preparation is restricted to verified dev ID 3. [Phase 2 is complete through 2F.9](../README.md#phase-2-achievements-and-checklist). [Standalone Phase 3A](../README.md#phase-3a-translation-studio) is complete through 3A.8. [Phase 3B](TRANSLATION_REVIEW.md) is complete through 3B.10 for verified dev ID 3. Mandarin playback awaits approval.
+Phase 1B.3A through 1B.3F are complete. See the [completion checklist](../README.md#phase-1b3-completion-checklist) and [live results](MINIFLUX_API.md#phase-1b3-live-verification). Phase 2C.1-2C.6 are complete. [Local Kokoro audio](AUDIO.md) is enabled for verified dev ID 3. [Phase 2D.1–2D.7](../README.md#phase-2d-achievements-and-checklist) are complete. [Phase 2E.1–2E.9](PREPARATION.md) is complete. Live preparation is restricted to verified dev ID 3. [Phase 2 is complete through 2F.9](../README.md#phase-2-achievements-and-checklist). [Standalone Phase 3A](../README.md#phase-3a-translation-studio) is complete through 3A.8. [Phase 3B](TRANSLATION_REVIEW.md) is complete through 3B.10 for verified dev ID 3. [Standalone Mandarin Voice Studio](MANDARIN_VOICE.md) is complete through 3C.9. Reader integration awaits Phase 3D approval.
 
 Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-completion-checklist) and [live verification results](MINIFLUX_API.md#live-verification-results). Phase 1B.2C is complete. See the [Reader checklist](../README.md#phase-1b2c-completion-checklist).
 
@@ -32,7 +32,8 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3A.1–3A.8 | Standalone local Translation Studio | Complete. [Evaluation and benchmarks](TRANSLATION_ACCEPTANCE.md) support Qwen3-8B as primary and Tencent as a manual alternative. |
 | 3B.1–3B.8 | Reader translation integration | Complete. [Synthetic review and benchmarks](TRANSLATION_REVIEW.md). |
 | 3B.9–3B.10 | Read-only dev verification, then enablement and closure | Complete. [Live results](TRANSLATION_REVIEW.md#live-verification-and-enablement). |
-| 3C onward | Mandarin voice evaluation and bilingual listening | Future scope. |
+| 3C.1–3C.9 | Standalone Mandarin synthesis, benchmarks and listening review | Complete. [Kokoro zm_yunyang selected](MANDARIN_VOICE.md). Qwen optimization deferred. |
+| 3D | Reader integration and bilingual playback | Review design and obtain approval before implementation. |
 | 4: intelligence | Read-only adapter to existing AI Worker output, relevance filters and summary view | Confirm whether worker is still active, API/export contract and data ownership; no worker changes without separate approval. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |
 | 6: personal radio | PWA, background listening, offline audio, personalised daily broadcast | Confirm privacy, storage and platform limits; opt-in scheduling/cost; no public feed without explicit approval. |

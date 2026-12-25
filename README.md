@@ -1,5 +1,17 @@
 # News Intelligence Reader
 
+## Phase 3C completed | Mandarin Voice Studio
+
+The owner selected **Kokoro `zm_yunyang` at 1.0×** for Mandarin development. [Open the standalone Studio](http://127.0.0.1:8882/) or see [setup, measurements and acceptance](docs/MANDARIN_VOICE.md). Reader integration and bilingual playback are reserved for Phase 3D.
+
+### Phase 3C achievements and checklist
+
+- [x] **3C.1–3C.2** Evaluated providers and installed isolated Windows runtimes with CUDA and explicit CPU fallback.
+- [x] **3C.3–3C.4** Verified local Qwen3-TTS 1.7B and 0.6B CustomVoice and Kokoro Mandarin on the RTX 5070.
+- [x] **3C.5–3C.6** Added spoken-text normalization, pronunciation overrides, 40 synthetic samples, blind comparisons, saved drafts and continuous listening.
+- [x] **3C.7** Tested mocked workflows before inference and verified synthetic WAV generation, cache retrieval and playback. Three warm `zm_yunyang` clips took 343 ms for 24.42 seconds of speech.
+- [x] **3C.8–3C.9** Recorded the owner's selection, retained Qwen for later review and deferred Qwen optimization (3C.7B). The full 40-pair evaluation is optional.
+
 ## Phase 3B completed | Bilingual Reader
 
 [Open the local Reader](http://127.0.0.1:8080/) and select **双语** for paired headlines and excerpts or **中文** for Simplified Chinese. English narration remains independent. Live translation is enabled locally for verified Miniflux dev ID 3 only. Configuration defaults off in fresh installations.
@@ -13,7 +25,7 @@
 - [x] **3B.9** Live read-only comparison across all 100 dev articles. No changes to membership, read status or stars. Qwen accepted four of five selected pairs and manual Tencent regeneration recovered the fifth.
 - [x] **3B.10** Enabled dev-only translation, rebuilt the frontend and restarted the local Reader on 8080. Verified the account gate, Studio authentication, served assets, health and session protection.
 
-See [translation setup, benchmarks and verification](docs/TRANSLATION_REVIEW.md). Warm synthetic generation measured 533 ms median and 1,188 ms p95. Cached English audio started in 17–63 ms during translation. Mandarin narration remains future work.
+See [translation setup, benchmarks and verification](docs/TRANSLATION_REVIEW.md). Warm synthetic generation measured 533 ms median and 1,188 ms p95. Cached English audio started in 17–63 ms during translation. Mandarin playback in the Reader is planned for Phase 3D.
 
 ## Phase 3A Translation Studio
 
