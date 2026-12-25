@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, config, history, listening, write_policy
+from . import audio, config, history, listening, translation, write_policy
 from . import entry_service as service
 from . import miniflux as mf
 from .live_miniflux import DevelopmentReader, IdentityError, offline_source
@@ -87,9 +87,60 @@ def current_audio():
     return service
 
 
+def translation_enabled():
+    return config.flag("READER_TRANSLATION_ENABLED", "false") and (
+        type(source) is mf.SampleReader
+        or (
+            type(source) is DevelopmentReader
+            and source.endpoint.origin.rstrip("/") == "https://news.lawipac.com"
+            and os.getenv("MINIFLUX_EXPECTED_USERNAME") == "dev"
+            and os.getenv("MINIFLUX_EXPECTED_USER_ID") == "3"
+            and source.account_id == 3
+            and config.flag("READER_DEV_TRANSLATION", "false")
+            and (
+                writer is None
+                or (
+                    writer.reader is source
+                    and writer.policy.mode == "interactive"
+                    and writer.policy.account == 3
+                )
+            )
+        )
+    )
+
+
+def translator(request):
+    if not translation_enabled() or source is not app.state.translation_source:
+        raise HTTPException(404, "Translation disabled")
+    dev = isinstance(source, DevelopmentReader)
+    if dev and owner(request) not in verified:
+        raise HTTPException(403, "Verify connection first")
+    if app.state.translation is None:
+        app.state.translation = translation.Translations(
+            dev, app.state.audio.worker if app.state.audio else None
+        )
+    return app.state.translation
+
+
+def translation_auth(request, service):
+    key = owner(request)
+    return lambda: (
+        sessions.get(key, 0) > clock()
+        and source is app.state.translation_source
+        and translation_enabled()
+        and service is app.state.translation
+        and (type(source) is mf.SampleReader or key in verified)
+    )
+
+
 def session_info():
     return {
         "authenticated": True,
+        **(
+            {"translation": True}
+            if type(source) is mf.SampleReader and translation_enabled()
+            else {}
+        ),
         **(
             audio.capabilities()
             if type(source) is mf.SampleReader and audio_allowed()
@@ -114,6 +165,8 @@ writes = deque()
 
 @asynccontextmanager
 async def lifespan(app):
+    app.state.translation_source = source
+    app.state.translation = None
     app.state.audio_source = source
     app.state.audio = (
         audio.Audio() if type(source) is mf.SampleReader and audio_allowed() else None
@@ -130,6 +183,8 @@ async def lifespan(app):
     try:
         yield
     finally:
+        if app.state.translation:
+            await app.state.translation.close()
         if app.state.audio:
             await app.state.audio.close()
         if writer:
@@ -290,6 +345,8 @@ async def connection(request: Request):
             )
         current_audio()
         info = {**info, **audio.capabilities()}
+    if translation_enabled():
+        info = {**info, "translation": True}
     verified.add(key)
     return {**info, "remaining": max(0, int(sessions.get(key, 0) - clock()))}
 
@@ -362,6 +419,8 @@ async def entries(
         page.historyAvailable = await asyncio.to_thread(attach_history, page.items)
     if audio_allowed():
         current_audio().remember(page.items)
+    if translation_enabled():
+        translator(request).remember(page.items)
     return page
 
 
@@ -378,6 +437,8 @@ async def detail(request: Request, entry_id: int):
         item.historyAvailable = await asyncio.to_thread(attach_history, [item])
     if audio_allowed():
         current_audio().remember([item])
+    if translation_enabled():
+        translator(request).remember([item])
     return item
 
 
@@ -482,7 +543,19 @@ api.include_router(
     listening.routes(current_audio, entries, detail),
     dependencies=[Depends(authorize_audio)],
 )
+api.include_router(translation.routes(translator, translation_auth))
 app.include_router(api)
 app.mount(
-    "/", StaticFiles(directory=root / "frontend/dist", html=True, check_dir=False)
+    "/",
+    StaticFiles(
+        directory=root
+        / (
+            ".tools/dist3b"
+            if type(source) is mf.SampleReader
+            and os.getenv("READER_SAMPLE_TRANSLATION_BUILD") == "true"
+            else "frontend/dist"
+        ),
+        html=True,
+        check_dir=False,
+    ),
 )

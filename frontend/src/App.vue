@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { Play, ChevronDown, ListMusic } from "@lucide/vue";
+import TranslationPanel from "./TranslationPanel.vue";
+import {
+  Languages,
+  LoaderCircle,
+  Play,
+  ChevronDown,
+  ListMusic,
+} from "@lucide/vue";
 import { localTime } from "./feed";
 import AudioPanel from "./AudioPanel.vue";
 import ArticleActions from "./ArticleActions.vue";
@@ -63,13 +70,17 @@ const modeLabel = computed(() =>
         : "Interactive",
 );
 
+const translated = ref(false),
+  tr = ref<InstanceType<typeof TranslationPanel>>();
 type AudioSupport = {
+  translation?: boolean;
   audio?: boolean;
   api_version?: number;
   capabilities?: Record<string, boolean>;
 };
 const audioMismatch = ref(false);
 function configureAudio(info: AudioSupport) {
+  translated.value = !!info.translation;
   const compatible =
     info.api_version === 2 &&
     [
@@ -175,6 +186,7 @@ watchEffect(() => {
 let generation = 0;
 let retry: () => void;
 function clear() {
+  translated.value = false;
   generation++;
   reset();
   live.value = false;
@@ -506,7 +518,15 @@ async function open(item: Entry) {
   }
 }
 const help = ref<HTMLDialogElement>();
-const keys = [
+const keys = computed(() => [
+  ...(translated.value
+    ? [
+        ["T", "Translate or toggle translation"],
+        ["Shift + T", "Translation history and regeneration"],
+        ["B", "Cycle reading language"],
+        ["Alt + T", "Prepare translations"],
+      ]
+    : []),
   ["J", "Next article"],
   ["K", "Previous article"],
   ["Enter", "Open the focused headline"],
@@ -516,9 +536,25 @@ const keys = [
   ["S", "Star or unstar"],
   ["O", "Open original in a new tab"],
   ["Esc", "Close article or shortcut help"],
-];
+]);
 function key(event: KeyboardEvent) {
   if (help.value?.open || audio.value?.opened()) return;
+  if (
+    tr.value &&
+    signed.value &&
+    shortcuts.value &&
+    !menu.value &&
+    !diagnostics.value?.open &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.repeat &&
+    !event.isComposing &&
+    !(event.target as HTMLElement).closest(
+      "input,textarea,select,[contenteditable]",
+    ) &&
+    tr.value.key(event, detail.value?.id ?? selected.value)
+  )
+    return;
   if (
     !signed.value ||
     !shortcuts.value ||
@@ -961,6 +997,18 @@ onUnmounted(() => {
           <RefreshCw />
         </button>
       </div>
+      <TranslationPanel
+        v-if="translated"
+        ref="tr"
+        :items="entries"
+        :api="api"
+        :live="live"
+        :selected="selected"
+        :playing="audio?.active || undefined"
+        :queue="audio?.queueIds() ?? []"
+        :category="category?.id"
+        :view="view.id"
+      />
       <p class="meta" aria-live="polite">
         {{ category ? view.name + " · " : ""
         }}{{
@@ -1009,13 +1057,48 @@ onUnmounted(() => {
           :pending="pending"
           :uncertain="uncertain.has(item.id)"
           @act="perform(item, $event)"
-        />
+        >
+          <button
+            v-if="tr"
+            class="translation-action"
+            :title="tr.label(item.id)"
+            :aria-label="tr.label(item.id)"
+            :disabled="tr.busy(item.id) || blocked"
+            :class="{ 'translated-icon': tr.rows[item.id]?.active }"
+            @click="tr.toggle(item.id)"
+          >
+            <LoaderCircle
+              v-if="tr.busy(item.id)"
+              class="animate-spin"
+            /><Languages v-else />
+          </button>
+        </ArticleActions>
         <h2>
           <button :aria-disabled="blocked" @click="open(item)">
-            {{ item.title }}
+            <span v-if="tr?.state(item.id) !== 2">{{ item.title }}</span>
+            <span lang="zh-Hans" class="zh-head" v-if="tr?.state(item.id)">{{
+              tr.rows[item.id]?.active?.title || tr.missing(item.id)
+            }}</span>
           </button>
         </h2>
-        <p>{{ item.excerpt || "No feed text available." }}</p>
+        <p v-if="tr?.state(item.id) !== 2">
+          {{ item.excerpt || "No feed text available." }}
+        </p>
+        <p
+          class="zh-text"
+          lang="zh-Hans"
+          v-if="tr?.state(item.id) && tr.rows[item.id]?.active?.excerpt"
+        >
+          {{ tr.rows[item.id].active?.excerpt }}
+        </p>
+        <small
+          v-if="
+            tr?.errors[item.id] &&
+            (!tr.state(item.id) || tr.rows[item.id]?.active)
+          "
+          role="alert"
+          >{{ tr.errors[item.id] }}</small
+        >
       </article>
       <button
         v-if="hasMore && !error"
@@ -1074,11 +1157,49 @@ onUnmounted(() => {
           :pending="pending"
           :uncertain="uncertain.has(detail.id)"
           @act="perform(detail, $event)"
-        />
+        >
+          <button
+            v-if="tr"
+            class="translation-action"
+            :title="tr.label(detail.id)"
+            :aria-label="tr.label(detail.id)"
+            :disabled="tr.busy(detail.id) || blocked"
+            :class="{ 'translated-icon': tr.rows[detail.id]?.active }"
+            @click="tr.toggle(detail.id)"
+          >
+            <LoaderCircle
+              v-if="tr.busy(detail.id)"
+              class="animate-spin"
+            /><Languages v-else />
+          </button>
+        </ArticleActions>
         <p role="status" v-if="slow || notice">
           {{ slow ? "Synchronizing…" : notice }}
         </p>
-        <h2 id="article-title">{{ detail.title }}</h2>
+        <h2 id="article-title">
+          <span v-if="tr?.state(detail.id) !== 2">{{ detail.title }}</span>
+          <span lang="zh-Hans" class="zh-head" v-if="tr?.state(detail.id)">{{
+            tr.rows[detail.id]?.active?.title || tr.missing(detail.id)
+          }}</span>
+        </h2>
+        <template v-if="tr">
+          <p v-if="tr.state(detail.id) === 1">{{ detail.excerpt }}</p>
+          <p v-if="tr.state(detail.id)" class="zh-text" lang="zh-Hans">
+            {{ tr.rows[detail.id]?.active?.excerpt }}
+          </p>
+          <button @click="tr.open(detail.id)">Translation history</button>
+          <small v-if="tr.rows[detail.id]?.active" class="meta"
+            >{{ tr.rows[detail.id].active?.model }} · #{{
+              tr.rows[detail.id].active?.id
+            }}
+            ·
+            {{ new Date(tr.rows[detail.id].active!.created).toLocaleString() }}
+            · {{ tr.rows[detail.id].active?.ms }} ms</small
+          >
+          <p role="alert" v-if="tr.errors[detail.id]">
+            {{ tr.errors[detail.id] }}
+          </p>
+        </template>
         <dl
           class="article-dates meta"
           aria-label="Article dates in Sydney time"
@@ -1111,7 +1232,11 @@ onUnmounted(() => {
             <dd>{{ localTime(detail.activity.star) }}</dd>
           </div>
         </dl>
-        <section v-if="detail.blocks?.length" class="prose">
+        <details v-if="tr?.state(detail.id)" :open="tr.state(detail.id) === 1">
+          <summary>Original feed content · untranslated</summary>
+          <p class="prose">{{ detail.contentText }}</p>
+        </details>
+        <section v-else-if="detail.blocks?.length" class="prose">
           <template v-for="(block, i) in detail.blocks" :key="i">
             <h3 v-if="block.kind === 'heading'">{{ block.text }}</h3>
             <blockquote v-else-if="block.kind === 'quote'">

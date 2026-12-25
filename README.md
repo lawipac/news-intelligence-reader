@@ -1,8 +1,23 @@
 # News Intelligence Reader
 
+## Phase 3B completed | Bilingual Reader
+
+[Open the local Reader](http://127.0.0.1:8080/) and select **双语** for paired headlines and excerpts or **中文** for Simplified Chinese. English narration remains independent. Live translation is enabled locally for verified Miniflux dev ID 3 only. Configuration defaults off in fresh installations.
+
+### Phase 3B achievements and checklist
+
+- [x] **3B.1–3B.2** Authenticated loopback Studio API, account-isolated SQLite cache and version history.
+- [x] **3B.3–3B.4** Three reading modes, article translation, keyboard shortcuts, manual model choice, regeneration and restoration.
+- [x] **3B.5–3B.6** Background preparation, batch confirmation, cancellation, GPU scheduling and outage recovery.
+- [x] **3B.7–3B.8** Mocked regression tests and 1,804-second synthetic run with 119 playback completions and no media errors.
+- [x] **3B.9** Live read-only comparison across all 100 dev articles. No changes to membership, read status or stars. Qwen accepted four of five selected pairs and manual Tencent regeneration recovered the fifth.
+- [x] **3B.10** Enabled dev-only translation, rebuilt the frontend and restarted the local Reader on 8080. Verified the account gate, Studio authentication, served assets, health and session protection.
+
+See [translation setup, benchmarks and verification](docs/TRANSLATION_REVIEW.md). Warm synthetic generation measured 533 ms median and 1,188 ms p95. Cached English audio started in 17–63 ms during translation. Mandarin narration remains future work.
+
 ## Phase 3A Translation Studio
 
-**Completed through 3A.8.** The standalone local Studio translates synthetic English headlines and excerpts into Simplified Chinese. Qwen3-8B Q4_K_M is the permanent default. Tencent HY-MT1.5-7B is available for manual regeneration. Reader integration and Mandarin playback await separate approval.
+**Completed through 3A.8.** The standalone local Studio translates synthetic English headlines and excerpts into Simplified Chinese. Qwen3-8B Q4_K_M is the permanent default. Tencent HY-MT1.5-7B is available for manual regeneration. Phase 3B integrates this service into the Reader.
 
 ### Phase 3A achievements and checklist
 
@@ -40,7 +55,7 @@ The Reader uses standalone local Kokoro for English headlines and excerpts. Choo
 | 100 short synthetic reports | 8.372 s to generate and 98 ms to reuse |
 | Live cached startup | 23–80 ms idle and 39 ms during preparation |
 
-The synthetic results come from Firefox and local Kokoro on an RTX 5070. The [acceptance report](docs/AUDIO_ACCEPTANCE.md) distinguishes browser timings from server measurements and records outliers. Upgrade the backend and frontend together. Restart the matching Reader backend and refresh the browser after upgrading. Reader integration remains a separate decision.
+The synthetic results come from Firefox and local Kokoro on an RTX 5070. The [acceptance report](docs/AUDIO_ACCEPTANCE.md) distinguishes browser timings from server measurements and records outliers. Upgrade the backend and frontend together. Restart the matching Reader backend and refresh the browser after upgrading. The translation integration is documented above.
 
 ## Phase 2E completed | Background audio preparation
 

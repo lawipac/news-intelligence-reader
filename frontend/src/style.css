@@ -496,3 +496,122 @@ dialog.reading {
 .tools .unavailable-link[aria-disabled="true"] {
   cursor: not-allowed;
 }
+
+.language-strip,
+.language-strip [role="group"],
+.translation-panel label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.language-strip {
+  margin: 14px 0 6px;
+}
+.language-strip [role="group"] {
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 3px;
+  background: #101720;
+}
+.language-strip button {
+  padding: 5px 13px;
+  min-height: 34px;
+  font-size: 14px;
+}
+.language-strip [aria-pressed="true"] {
+  background: #274566;
+  color: #d7ecff;
+}
+.tools .translated-icon,
+.zh-head {
+  color: #98cbff;
+}
+.zh-head {
+  display: block;
+  margin-top: 0.3em;
+  font:
+    600 0.94em/1.55 "Microsoft YaHei",
+    "PingFang SC",
+    sans-serif;
+}
+article .zh-text,
+.zh-text {
+  color: #b8d4ec;
+  font:
+    1rem/1.8 "Microsoft YaHei",
+    "PingFang SC",
+    sans-serif;
+  margin-top: 10px;
+}
+.translation-panel {
+  width: min(94vw, 560px);
+  max-height: 85dvh;
+  overflow: auto;
+}
+.translation-panel label {
+  justify-content: space-between;
+  margin: 16px 0;
+}
+.translation-panel select {
+  background: #263849;
+  border: 1px solid var(--line);
+  max-width: 100%;
+  padding: 9px;
+  border-radius: 6px;
+}
+.translation-panel button {
+  margin-block: 5px;
+}
+.translation-panel progress {
+  width: 100%;
+  accent-color: #98cbff;
+}
+.translation-selection {
+  max-height: 28vh;
+  overflow: auto;
+}
+.translation-selection label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+}
+.translation-version {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.article-meta:has(.tools .translation-action),
+.tools:has(.translation-action) {
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .translation-panel {
+    padding: 15px;
+  }
+  .article-meta:has(.tools .translation-action) {
+    align-items: flex-start;
+  }
+  .tools:has(.translation-action) {
+    max-width: 100%;
+  }
+}
+
+article h2 button:has(.zh-head) {
+  display: block;
+  text-align: left;
+  width: 100%;
+}
+.translation-panel :is(select, button) {
+  color: inherit;
+}
+.translation-panel button.primary {
+  color: #101820;
+}
+.translation-panel .translation-version p[lang] {
+  line-height: 1.8;
+  margin: 8px 0;
+}
+.translation-panel button:disabled {
+  opacity: 0.6;
+}

@@ -94,6 +94,7 @@ const actions = ["star", "status"] as const;
       >
     </div>
     <div class="tools">
+      <slot />
       <template v-if="audio">
         <div class="play-menu">
           <button

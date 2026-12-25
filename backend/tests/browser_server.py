@@ -80,6 +80,41 @@ elif sys.argv[1:] == ["--queue"]:
 
     cls = main.audio.Audio
     main.audio.Audio = lambda: cls(httpx.MockTransport(mock_voice))
+elif not sys.argv[1:]:
+    import asyncio
+    import json
+
+    import httpx
+
+    from app import main
+
+    key = Path(directory.name) / "key"
+    key.write_text("x" * 40)
+    os.environ.update(
+        READER_TRANSLATION_ENABLED="true", READER_TRANSLATION_KEY_FILE=str(key)
+    )
+
+    async def translator(req):
+        await asyncio.sleep(0.15)
+        return httpx.Response(
+            200,
+            json={
+                "title": "测试标题",
+                "excerpt": "测试正文",
+                "model": json.loads(req.content)["model"],
+                "policy": "test",
+                "glossary": "a" * 64,
+                "version": "b" * 64,
+                "ms": 42,
+                "validated": True,
+                "target": "zh-Hans",
+            },
+        )
+
+    original = main.translation.Translations
+    main.translation.Translations = lambda *args: original(
+        *args, transport=httpx.MockTransport(translator)
+    )
 elif writes:
     from write_fixture import Fixture
 

@@ -171,6 +171,7 @@ async function clearCache() {
   }
 }
 defineExpose({
+  queueIds: () => q.rows.map((r) => r.id),
   manager: () => managerRef.value?.show(),
   phase,
   run,

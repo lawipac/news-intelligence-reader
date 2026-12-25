@@ -1,0 +1,288 @@
+"""Account-local translations. Only the Reader supplies source text."""
+
+import asyncio
+import json
+import os
+import sqlite3
+import time
+from hashlib import sha256
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field, PositiveInt
+
+from .dispatch import Dispatcher
+
+PRIMARY = "Qwen3-8B"
+Model = Literal["Qwen3-8B", "HY-MT1.5-7B"]
+
+
+class Result(BaseModel, extra="forbid"):
+    title: str = Field(min_length=1, max_length=400)
+    excerpt: str = Field(max_length=800)
+    model: Model
+    policy: str = Field(min_length=1, max_length=80)
+    version: str = Field(pattern="^[a-f0-9]{64}$")
+    glossary: str = Field(pattern="^[a-f0-9]{64}$")
+    ms: int = Field(ge=0)
+    validated: Literal[True]
+    target: Literal["zh-Hans"]
+
+
+class Selection(BaseModel, extra="forbid"):
+    ids: list[PositiveInt] = Field(max_length=500)
+
+
+class Job(BaseModel, extra="forbid"):
+    source: str = Field(pattern="^[a-f0-9]{64}$")
+    model: Model = PRIMARY
+    force: bool = False
+    priority: int = Field(default=0, ge=0, le=5)
+
+
+class Edit(BaseModel, extra="forbid"):
+    action: Literal["restore", "remove"]
+    version: PositiveInt
+    source: str
+
+
+def digest(value):
+    return sha256(
+        json.dumps(value, ensure_ascii=False, sort_keys=True).encode()
+    ).hexdigest()
+
+
+class Translations:
+    def __init__(self, dev=False, worker=None, transport=None):
+        root = Path(
+            os.getenv("READER_DATA_DIR") or Path(__file__).resolve().parents[2] / "data"
+        )
+        folder = root / "translation" / ("dev-news-lawipac-3" if dev else "sample")
+        folder.mkdir(parents=True, exist_ok=True)
+        self.path = folder / "translations.sqlite"
+        self.db = sqlite3.connect(self.path)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS versions(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, article INTEGER NOT NULL,
+          source TEXT NOT NULL, fingerprint TEXT NOT NULL, created INTEGER NOT NULL,
+          active INTEGER NOT NULL, payload TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS lookup ON versions(article,source,id);
+        CREATE UNIQUE INDEX IF NOT EXISTS current ON versions(article,source) WHERE active=1;
+        """)
+        self.worker = worker or Dispatcher()
+        self.client = httpx.AsyncClient(
+            base_url="http://127.0.0.1:8881",
+            trust_env=False,
+            transport=transport,
+            timeout=30,
+        )
+        self.items = {}
+        self.pending = {}
+
+    def remember(self, items):
+        for item in items:
+            pair = (item.title.strip(), item.excerpt.strip())
+            self.items[item.id] = (digest(["en", "zh-Hans", *pair]), pair)
+
+    def current(self, i, source):
+        if i not in self.items or self.items[i][0] != source:
+            raise HTTPException(409, "Source changed. Refresh articles.")
+        return self.items[i][1]
+
+    def status(self, i, history=False):
+        if i not in self.items:
+            raise HTTPException(409, "Refresh articles")
+        source = self.items[i][0]
+        data = {"source": source, "versions": [], "active": None, "outdated": False}
+        for row in self.db.execute(
+            "SELECT * FROM versions WHERE article=? ORDER BY id DESC", (i,)
+        ):
+            stale = row["source"] != source
+            if stale:
+                data["outdated"] = True
+            if history or (row["active"] and not stale):
+                record = dict(
+                    id=row["id"],
+                    created=row["created"],
+                    stale=stale,
+                    **json.loads(row["payload"]),
+                )
+                if history:
+                    data["versions"].append(record)
+                if row["active"] and not stale:
+                    data["active"] = record
+                    if not history:
+                        break
+        return data
+
+    def edit(self, i, e):
+        self.current(i, e.source)
+        if i in self.pending:
+            raise HTTPException(409, "Article busy")
+        row = self.db.execute(
+            "SELECT source,active FROM versions WHERE article=? AND id=?",
+            (i, e.version),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404)
+        with self.db:
+            if e.action == "remove":
+                self.db.execute("DELETE FROM versions WHERE id=?", (e.version,))
+            else:
+                if row["source"] != e.source:
+                    raise HTTPException(409, "Outdated source")
+                self.db.execute(
+                    "UPDATE versions SET active=0 WHERE article=? AND source=?",
+                    (i, e.source),
+                )
+                self.db.execute("UPDATE versions SET active=1 WHERE id=?", (e.version,))
+        return self.status(i, True)
+
+    async def generate(self, i, j, slot, authorized):
+        try:
+            async with asyncio.timeout(30), self.worker.slot(slot):
+                title, excerpt = self.current(i, j.source)
+                if not authorized():
+                    raise HTTPException(403)
+                key = (
+                    Path(os.environ["READER_TRANSLATION_KEY_FILE"])
+                    .read_text("ascii")
+                    .strip()
+                )
+                if len(key) < 32:
+                    raise ValueError
+                response = await self.client.post(
+                    "/v1/translate",
+                    json={
+                        "title": title,
+                        "excerpt": excerpt,
+                        "model": j.model,
+                        "target": "zh-Hans",
+                    },
+                    headers={"Authorization": "Bearer " + key},
+                )
+                if response.status_code == 422:
+                    raise HTTPException(
+                        422,
+                        "Translation failed validation. Retry or choose another model.",
+                    )
+                response.raise_for_status()
+                result = Result.model_validate(response.json())
+                if (
+                    result.model != j.model
+                    or bool(excerpt) != bool(result.excerpt.strip())
+                    or not result.title.strip()
+                ):
+                    raise ValueError
+                if not authorized():
+                    raise HTTPException(403)
+                self.current(i, j.source)
+                fingerprint = digest(
+                    [
+                        j.source,
+                        "studio",
+                        result.model,
+                        "Q4_K_M",
+                        result.version,
+                        result.policy,
+                        result.glossary,
+                    ]
+                )
+                with self.db:
+                    self.db.execute(
+                        "UPDATE versions SET active=0 WHERE article=? AND source=?",
+                        (i, j.source),
+                    )
+                    self.db.execute(
+                        "INSERT INTO versions(article,source,fingerprint,created,active,payload) VALUES(?,?,?,?,1,?)",
+                        (
+                            i,
+                            j.source,
+                            fingerprint,
+                            int(time.time() * 1000),
+                            result.model_dump_json(),
+                        ),
+                    )
+                return self.status(i, True)
+        except (
+            OSError,
+            KeyError,
+            ValueError,
+            httpx.HTTPError,
+            TimeoutError,
+            sqlite3.Error,
+        ):
+            raise HTTPException(
+                503, "Translation unavailable. Retry when Studio is ready."
+            ) from None
+        finally:
+            self.pending.pop(i, None)
+
+    async def submit(self, i, j, authorized):
+        self.current(i, j.source)
+        if not j.force and self.status(i)["active"]:
+            return self.status(i, True)
+        # Audio uses 0–2 for playback, 3–4 for preparation.
+        priority = [2.5, 4.1, 4.2, 4.3, 4.4, 4.5][j.priority]
+        if i in self.pending:
+            other, slot, task = self.pending[i]
+            if (other.source, other.model) != (j.source, j.model):
+                raise HTTPException(409, "Article busy")
+            slot["priority"] = min(slot["priority"], priority)
+            self.worker.changed.set()
+        else:
+            if len(self.pending) >= 32:
+                raise HTTPException(429, "Translation queue full")
+            slot = {"priority": priority}
+            task = asyncio.create_task(self.generate(i, j, slot, authorized))
+            self.pending[i] = (j, slot, task)
+        return await asyncio.shield(task)
+
+    async def close(self):
+        jobs = [t for _, _, t in self.pending.values()]
+        for task in jobs:
+            task.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
+        await self.client.aclose()
+        self.db.close()
+
+
+def routes(service, authorize):
+    api = APIRouter(prefix="/translation")
+
+    @api.post("/status")
+    async def status(request: Request, selection: Selection):
+        s = service(request)
+        return {
+            "items": {i: s.status(i) for i in selection.ids if i in s.items},
+            "count": s.db.execute("SELECT count(*) FROM versions").fetchone()[0],
+            "size": s.path.stat().st_size,
+        }
+
+    @api.get("/{i}")
+    async def history(request: Request, i: PositiveInt):
+        return service(request).status(i, True)
+
+    @api.post("/{i}")
+    async def run(request: Request, i: PositiveInt, j: Job):
+        s = service(request)
+        return await s.submit(i, j, authorize(request, s))
+
+    @api.put("/{i}")
+    async def edit(request: Request, i: PositiveInt, e: Edit):
+        return service(request).edit(i, e)
+
+    @api.delete("")
+    async def clear(request: Request, confirmation: Literal["clear"]):
+        s = service(request)
+        if s.pending:
+            raise HTTPException(409, "Translation jobs running")
+        with s.db:
+            s.db.execute("DELETE FROM versions")
+        s.db.execute("VACUUM")
+        return {"cleared": True}
+
+    return api

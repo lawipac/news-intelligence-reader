@@ -19,6 +19,10 @@ for (const width of [1366, 360])
     await help.click();
     const panel = page.getByRole("dialog", { name: "Keyboard shortcuts" });
     await expect(panel.locator("kbd")).toHaveText([
+      "T",
+      "Shift + T",
+      "B",
+      "Alt + T",
       "J",
       "K",
       "Enter",
