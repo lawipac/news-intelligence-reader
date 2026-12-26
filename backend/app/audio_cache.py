@@ -13,11 +13,16 @@ import unicodedata
 import uuid
 import wave
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 
 class Preferences(BaseModel, extra="forbid"):
+    zh_provider: Literal["ko", "17", "06"] = "ko"
+    zh_voice: str = Field(default="zm_yunyang", max_length=40)
+    zh_speed: float = Field(default=1, ge=0.75, le=1.25)
+    zh_normalize: bool = True
     gap_ms: int = Field(1200, ge=0, le=10000)
     reverse: bool = False
     queue_limit: int = Field(500, ge=1, le=500)
@@ -159,7 +164,7 @@ class Cache:
     def adopt(self, item):
         # Reconstruct the original signature when the original text is available.
         legacy = self.db.execute(
-            "SELECT * FROM clips WHERE article=? AND active=1 AND signature NOT LIKE 'en:%' ORDER BY created DESC",
+            "SELECT * FROM clips WHERE article=? AND active=1 AND signature NOT LIKE 'en:%' AND signature NOT LIKE 'zh:%' ORDER BY created DESC",
             (item.id,),
         ).fetchall()
         for row in legacy:
@@ -222,7 +227,7 @@ class Cache:
         ).fetchone()
         return {"count": count, "bytes": size, "limit": self.p.gb * 10**9}
 
-    def prune(self, clear=False, reserve=0, protect=None):
+    def prune(self, clear=False, reserve=0, protect=None, language=None):
         size = self.stats()["bytes"] + reserve
         limit = self.p.gb * 10**9
         try:
@@ -243,6 +248,8 @@ class Cache:
             else "SELECT * FROM clips WHERE active=0"
         )
         for row in self.db.execute(sql).fetchall():
+            if language and not row["signature"].startswith(language + ":"):
+                continue
             if (
                 row["id"] in self.leases
                 or row["signature"] == protect

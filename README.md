@@ -1,8 +1,23 @@
 # News Intelligence Reader
 
+## Phase 3D completed | Mandarin audio and bilingual playback
+
+[Open the local Reader](http://127.0.0.1:8080/), sign in and choose a listening order beside **Play All**. Display language is independent. English remains the initial playback mode. Mandarin defaults to Kokoro `zm_yunyang` at 1.0×. Live Mandarin is enabled locally for verified dev ID 3 only. Fresh installations default off.
+
+### Phase 3D achievements and checklist
+
+- [x] **3D.1–3D.2** Added authenticated local synthesis through the separate Mandarin Studio and a backend adapter that resolves article text.
+- [x] **3D.3–3D.4** Linked Mandarin clips to translation versions, preserved English recordings and verified independent regeneration.
+- [x] **3D.5–3D.7** Added English, Mandarin and both bilingual orders, per-language speeds, active-language highlighting, keyboard navigation and queue recovery.
+- [x] **3D.8** Completed a 60-minute synthetic Firefox run with 253 finished tracks and no playback or language-order errors. Bilingual transition overhead was at most 105 ms.
+- [x] **3D.9** Verified all four modes on dev using only Miniflux GET requests. All 103 article IDs, read states and stars matched before and after.
+- [x] **3D.10** Enabled the verified dev configuration, rebuilt the UI and restarted the loopback Reader. Health, authentication and served assets passed verification.
+
+See [setup, rollback, tests and benchmark results](docs/BILINGUAL_PLAYBACK.md). **Prepare** still manages English batches. Scheduled bilingual preparation remains future work.
+
 ## Phase 3C completed | Mandarin Voice Studio
 
-The owner selected **Kokoro `zm_yunyang` at 1.0×** for Mandarin development. [Open the standalone Studio](http://127.0.0.1:8882/) or see [setup, measurements and acceptance](docs/MANDARIN_VOICE.md). Reader integration and bilingual playback are reserved for Phase 3D.
+The owner selected **Kokoro `zm_yunyang` at 1.0×** for Mandarin development. [Open the standalone Studio](http://127.0.0.1:8882/) or see [setup, measurements and acceptance](docs/MANDARIN_VOICE.md). Phase 3D integrates Mandarin playback into the Reader.
 
 ### Phase 3C achievements and checklist
 
@@ -25,7 +40,7 @@ The owner selected **Kokoro `zm_yunyang` at 1.0×** for Mandarin development. [O
 - [x] **3B.9** Live read-only comparison across all 100 dev articles. No changes to membership, read status or stars. Qwen accepted four of five selected pairs and manual Tencent regeneration recovered the fifth.
 - [x] **3B.10** Enabled dev-only translation, rebuilt the frontend and restarted the local Reader on 8080. Verified the account gate, Studio authentication, served assets, health and session protection.
 
-See [translation setup, benchmarks and verification](docs/TRANSLATION_REVIEW.md). Warm synthetic generation measured 533 ms median and 1,188 ms p95. Cached English audio started in 17–63 ms during translation. Mandarin playback in the Reader is planned for Phase 3D.
+See [translation setup, benchmarks and verification](docs/TRANSLATION_REVIEW.md). Warm synthetic generation measured 533 ms median and 1,188 ms p95. Cached English audio started in 17–63 ms during translation. See Phase 3D for Mandarin playback.
 
 ## Phase 3A Translation Studio
 

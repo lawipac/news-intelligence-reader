@@ -1,5 +1,13 @@
 import { nextTick, computed, onUnmounted, reactive, ref, watch } from "vue";
-import { useListeningQueue, unique, type Track } from "./useListeningQueue";
+import {
+  useListeningQueue,
+  unique,
+  tracks,
+  following,
+  type Mode,
+  type Language,
+  type Track,
+} from "./useListeningQueue";
 import { useNarration, type Inputs } from "./useNarration";
 export function clock(seconds: number) {
   const n = Math.max(0, Math.floor(seconds || 0));
@@ -25,6 +33,20 @@ export function useAudioPlayer(p: Inputs) {
   );
   const speed = ref(Number(localStorage.getItem("reader.rate")) || 1),
     volume = ref(Number(localStorage.getItem("reader.volume") ?? 1));
+  const zhSpeed = ref(Number(localStorage.getItem("reader.zhRate")) || 1);
+  const rate = computed({
+    get: () => (q.language === "zh" ? zhSpeed.value : speed.value),
+    set: (v: number) => {
+      if (q.language === "zh") zhSpeed.value = v;
+      else speed.value = v;
+    },
+  });
+  const gap = ref(Number(localStorage.getItem("reader.languageGap") ?? 800)),
+    strict = ref(localStorage.getItem("reader.strict") === "true");
+  const order = computed(() => tracks(q.override ?? q.mode));
+  let transition: Language | undefined;
+  const missed = { en: 0, zh: 0 };
+  const failedIds = new Set<number>();
   const follow = ref(localStorage.getItem("reader.follow") || "smart"),
     suspended = ref(false);
   const collecting = ref(false),
@@ -43,13 +65,32 @@ export function useAudioPlayer(p: Inputs) {
     lastSave = 0,
     clip = "",
     closed = false;
-  const ahead = new Map<number, string>();
+  let gapDue = 0,
+    remainingGap = 0;
+  const ahead = new Map<number, Partial<Record<Language, string>>>();
+
+  watch(
+    () => q.mode,
+    (mode) => {
+      if (!p.mandarin) return;
+      localStorage.setItem("reader.mode", mode);
+      ahead.clear();
+      if (q.rows.length) q.persist();
+      if (phase.value === "playing") void prepare();
+    },
+  );
+  watch([gap, strict, zhSpeed], () => {
+    localStorage.setItem("reader.languageGap", String(gap.value));
+    localStorage.setItem("reader.strict", String(strict.value));
+    localStorage.setItem("reader.zhRate", String(zhSpeed.value));
+  });
   function playback() {
     const a = player.value;
     if (!a) return;
     a.volume = volume.value;
-    a.defaultPlaybackRate = speed.value;
-    a.playbackRate = speed.value;
+    a.defaultPlaybackRate = rate.value;
+    a.playbackRate = rate.value;
+    a.preservesPitch = true;
     localStorage.setItem("reader.rate", String(speed.value));
     localStorage.setItem("reader.volume", String(volume.value));
   }
@@ -69,7 +110,15 @@ export function useAudioPlayer(p: Inputs) {
     const top = (toolbar?.height ?? 0) + 12;
     const bottom =
       Math.min(window.innerHeight, bar?.top ?? window.innerHeight) - 12;
-    const rect = row.getBoundingClientRect();
+    const section = row.querySelector(
+      q.language === "zh" ? ".zh-head" : ".en-head",
+    );
+    const bounds = row.getBoundingClientRect();
+    const portion = section?.getBoundingClientRect();
+    const rect =
+      portion && portion.height && bounds.height > bottom - top
+        ? portion
+        : bounds;
     // Keep the headline visible when a whole article cannot fit.
     if (rect.top < top || rect.bottom > bottom) {
       const delta =
@@ -174,10 +223,12 @@ export function useAudioPlayer(p: Inputs) {
   function stop() {
     if (player.value && clip && !player.value.ended)
       q.position = player.value.currentTime;
-    if (phase.value === "between" && q.rows[q.index + 1]) {
+    if (phase.value === "between" && !transition && q.rows[q.index + 1]) {
+      resetLanguage();
       q.current = q.rows[q.index + 1].id;
       q.position = 0;
     }
+    remainingGap = 0;
     collection++;
     collecting.value = false;
     proposal.value = undefined;
@@ -190,6 +241,11 @@ export function useAudioPlayer(p: Inputs) {
   }
   function clear() {
     stop();
+    resetLanguage();
+    failedIds.clear();
+    missed.en = missed.zh = 0;
+    failures = 0;
+    ahead.clear();
     q.rows = [];
     q.current = undefined;
     q.complete = false;
@@ -207,7 +263,45 @@ export function useAudioPlayer(p: Inputs) {
     n.notice = "Listening completed";
     q.persist();
   }
+  function resetLanguage(mode?: Mode) {
+    transition = undefined;
+    q.override = mode;
+    q.done = [];
+    q.recording = "";
+    q.language = tracks(mode ?? q.mode)[0];
+  }
+  function afterLanguage() {
+    if (!q.done.includes(q.language)) q.done.push(q.language);
+    const other = following(q.override ?? q.mode, q.language, q.done);
+    if (!other) return false;
+    transition = other;
+    q.language = other;
+    q.recording = "";
+    q.position = 0;
+    phase.value = "between";
+    q.persist();
+    waitForLanguage(gap.value);
+
+    return true;
+  }
+  function waitForLanguage(delay: number) {
+    const token = version;
+    gapDue = performance.now() + delay;
+    timer = window.setTimeout(() => {
+      if (token === version && q.current)
+        void start(q.current, 0, undefined, true);
+    }, delay);
+  }
+  function languageStep(direction: number) {
+    const index = order.value.indexOf(q.language);
+    const lang = order.value[index + direction];
+    if (!lang || !q.current) return;
+    q.done = order.value.slice(0, index + direction);
+    q.language = lang;
+    void start(q.current, 0, undefined, true);
+  }
   function nextAfterEnd() {
+    transition = undefined;
     const next = q.rows[q.index + 1];
     if (!next) {
       finish();
@@ -215,6 +309,7 @@ export function useAudioPlayer(p: Inputs) {
     }
     const token = version;
     phase.value = "between";
+    gapDue = performance.now() + q.gap;
     q.persist(next.id);
     timer = window.setTimeout(() => {
       if (token !== version) return;
@@ -233,18 +328,49 @@ export function useAudioPlayer(p: Inputs) {
     n.notice = msg;
     phase.value = "blocked";
     q.warning = "Article " + (q.index + 1) + " failed · " + msg;
-    if (individual && ++failures < 3) nextAfterEnd();
+    if (order.value.length > 1) {
+      if (q.current) failedIds.add(q.current);
+      q.warning =
+        "Article " +
+        (q.index + 1) +
+        " · " +
+        q.language.toUpperCase() +
+        " failed · " +
+        msg;
+      if (strict.value || ++missed[q.language] >= 3) {
+        q.persist();
+        return;
+      }
+      if (!afterLanguage()) nextAfterEnd();
+    } else if (individual && ++failures < 3) nextAfterEnd();
     else q.persist();
   }
   async function prepare() {
     if (phase.value !== "playing" || preparing.value) return;
     const token = version;
+    const other = following(q.override ?? q.mode, q.language, q.done);
+    if (other && q.current) {
+      preparing.value = q.current;
+      try {
+        await n.narrate(q.current, other, "second");
+      } catch {
+        if (token === version)
+          q.warning = "Second language pending. Will retry at playback.";
+      } finally {
+        if (token === version) preparing.value = undefined;
+      }
+      if (token !== version) return;
+    }
     const upcoming = () => q.rows.slice(q.index + 1, q.index + 1 + q.lookahead);
     for (const id of ahead.keys())
       if (!upcoming().some((r) => r.id === id)) ahead.delete(id);
     const seen = new Set<number>();
     while (token === version && phase.value === "playing") {
-      const row = upcoming().find((r) => !ahead.has(r.id) && !seen.has(r.id));
+      const row = upcoming().find(
+        (r) =>
+          !seen.has(r.id) &&
+          tracks(q.mode).some((lang) => !ahead.get(r.id)?.[lang]),
+      );
       if (!row) break;
       seen.add(row.id);
       preparing.value = row.id;
@@ -256,8 +382,18 @@ export function useAudioPlayer(p: Inputs) {
           !upcoming().includes(row)
         )
           continue;
-        const job = await n.generate(row.id, "prepare");
-        if (token === version) ahead.set(row.id, job.clip);
+        for (const lang of tracks(q.mode)) {
+          if (
+            token !== version ||
+            phase.value !== "playing" ||
+            !upcoming().includes(row)
+          )
+            break;
+          if (ahead.get(row.id)?.[lang]) continue;
+          const job = await n.narrate(row.id, lang, "prepare");
+          if (token === version && tracks(q.mode).includes(lang))
+            ahead.set(row.id, { ...ahead.get(row.id), [lang]: job.clip });
+        }
       } catch {
         if (token === version && phase.value === "playing")
           q.warning = "Preparation deferred. Will check again at playback.";
@@ -277,9 +413,24 @@ export function useAudioPlayer(p: Inputs) {
       }
     }
   }
-  async function start(id: number, offset = 0, previous?: string) {
+  async function start(
+    id: number,
+    offset = 0,
+    previous?: string,
+    resuming = false,
+    temporary?: Mode,
+  ) {
     const row = q.rows.find((r) => r.id === id);
     if (!row || closed) return;
+    transition = undefined;
+    remainingGap = 0;
+    if (!resuming) {
+      resetLanguage(temporary);
+      failedIds.delete(id);
+      suspended.value = false;
+    }
+    if (phase.value === "blocked" && q.current === id) failedIds.delete(id);
+    const prior = q.recording;
     ahead.delete(id);
     release(id);
     const token = version;
@@ -289,10 +440,12 @@ export function useAudioPlayer(p: Inputs) {
     q.current = id;
     q.position = offset;
     row.state = "waiting";
-    suspended.value = false;
     active.value = id;
     phase.value = "preparing";
-    n.notice = "Preparing narration…";
+    n.notice =
+      q.language === "zh"
+        ? "Preparing translation and Mandarin audio…"
+        : "Preparing narration…";
     n.previous = undefined;
     q.persist();
     try {
@@ -300,7 +453,7 @@ export function useAudioPlayer(p: Inputs) {
       if (token !== version) return;
       const job = previous
         ? { clip: previous, offline: false, fallback: false }
-        : await n.generate(id);
+        : await n.narrate(id, q.language);
       if (token !== version) return;
       const a = player.value;
       if (!a) return;
@@ -309,7 +462,12 @@ export function useAudioPlayer(p: Inputs) {
         : job.fallback
           ? "Headline only."
           : "";
-      clip = job.clip;
+      if (prior && prior !== job.clip) {
+        offset = 0;
+        q.position = 0;
+      }
+      clip = q.recording = job.clip;
+      q.persist();
       a.onloadedmetadata = () => {
         if (token !== version) return;
         duration.value = a.duration;
@@ -351,7 +509,9 @@ export function useAudioPlayer(p: Inputs) {
       a.onended = () => {
         if (token !== version || !a.ended) return;
         account();
-        row.state = "played";
+        missed[q.language] = 0;
+        if (afterLanguage()) return;
+        row.state = failedIds.has(id) ? "failed" : "played";
         q.position = 0;
         failures = 0;
         nextAfterEnd();
@@ -372,8 +532,7 @@ export function useAudioPlayer(p: Inputs) {
             q.index + 1,
             q.index + 1 + q.lookahead,
           )) {
-            const uid = ahead.get(r.id);
-            if (uid)
+            for (const uid of Object.values(ahead.get(r.id) ?? {}))
               void p
                 .api("audio/" + uid + "/keep", {})
                 .catch(() => ahead.delete(r.id));
@@ -392,8 +551,11 @@ export function useAudioPlayer(p: Inputs) {
   function toggle() {
     const a = player.value;
     if (phase.value === "between" || phase.value === "preparing") {
+      if (phase.value === "between")
+        remainingGap = Math.max(0, gapDue - performance.now());
       clearTimeout(timer);
-      if (phase.value === "between" && q.rows[q.index + 1]) {
+      if (phase.value === "between" && !transition && q.rows[q.index + 1]) {
+        resetLanguage();
         q.current = q.rows[q.index + 1].id;
         q.position = 0;
       }
@@ -404,8 +566,15 @@ export function useAudioPlayer(p: Inputs) {
       q.persist();
       return true;
     }
+    if (phase.value === "paused" && remainingGap > 0 && q.current) {
+      phase.value = "between";
+      n.notice = "";
+      waitForLanguage(remainingGap);
+      remainingGap = 0;
+      return true;
+    }
     if (!a || !clip) {
-      if (q.current) void start(q.current, q.position);
+      if (q.current) void start(q.current, q.position, undefined, true);
       return !!q.current;
     }
     if (a.paused) void playMedia(a, version);
@@ -439,6 +608,7 @@ export function useAudioPlayer(p: Inputs) {
   }
   function add(id: number, next = false) {
     if (q.current === id) return;
+    if (!q.current) resetLanguage();
     const old = q.rows.find((r) => r.id === id);
     if (old && !next) return;
     if (!old && q.rows.length >= q.limit) {
@@ -466,14 +636,22 @@ export function useAudioPlayer(p: Inputs) {
     q.persist();
     void prepare();
   }
-  async function run(id: number, force = false) {
+  async function run(id: number, force = false, temporary?: Mode) {
     if (force) {
-      if (n.status[id] === "generating") return;
+      if (
+        tracks(temporary ?? q.mode).some(
+          (l) => (l === "zh" ? n.zhStatus : n.status)[id] === "generating",
+        )
+      ) {
+        n.notice = "Wait for the current recording before regenerating.";
+        return;
+      }
       n.notice = "Regenerating…";
       n.previous = undefined;
       ahead.delete(id);
       try {
-        await n.generate(id, "regenerate");
+        for (const lang of tracks(temporary ?? q.mode))
+          await n.narrate(id, lang, "regenerate");
         n.notice = "Narration regenerated.";
       } catch (e) {
         n.notice = (e as Error).message;
@@ -481,6 +659,7 @@ export function useAudioPlayer(p: Inputs) {
       return;
     }
     if (
+      !temporary &&
       active.value === id &&
       phase.value !== "between" &&
       n.status[id] !== "outdated"
@@ -496,7 +675,8 @@ export function useAudioPlayer(p: Inputs) {
       }
       add(id, true);
     }
-    if (q.rows.some((r) => r.id === id)) jump(id);
+    if (q.rows.some((r) => r.id === id))
+      void start(id, 0, undefined, false, temporary);
   }
   async function all(mode = "all") {
     if (collecting.value) return;
@@ -520,6 +700,8 @@ export function useAudioPlayer(p: Inputs) {
   function replace(list: Track[]) {
     proposal.value = undefined;
     ahead.clear();
+    missed.en = missed.zh = 0;
+    failedIds.clear();
     q.rows = list;
     q.drawer = false;
     q.listened = 0;
@@ -572,6 +754,12 @@ export function useAudioPlayer(p: Inputs) {
     window.removeEventListener("touchmove", suspend);
   });
   return {
+    rate,
+    zhSpeed,
+    gap,
+    strict,
+    order,
+    languageStep,
     q,
     n,
     active,

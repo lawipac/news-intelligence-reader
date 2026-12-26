@@ -12,12 +12,17 @@ import {
   RefreshCw,
 } from "@lucide/vue";
 import { localTime, stamp, type Entry } from "./feed";
+import { modes, type Mode } from "./useListeningQueue";
 import type { Action } from "./useEntryActions";
 import { computed, ref } from "vue";
 const options = ref(false);
 const props = defineProps<{
   audio?: {
-    run: (id: number, force?: boolean) => void;
+    q: { mode: Mode };
+    zhStatus: Record<number, string>;
+    mandarin?: boolean;
+    zhDetails?: Record<number, string>;
+    run: (id: number, force?: boolean, mode?: Mode) => void;
     add: (id: number, next?: boolean) => void;
     preparing?: number;
     details?: Record<number, string>;
@@ -61,15 +66,20 @@ function history(action: "star" | "status") {
 }
 // A queue transition should invalidate only the former and current controls.
 const isPlayingArticle = computed(() => props.audio?.active === props.item.id);
+const primaryStatus = computed(() =>
+  props.audio?.q.mode.startsWith("zh")
+    ? props.audio.zhStatus[props.item.id]
+    : props.audio?.status[props.item.id],
+);
 function playTitle() {
   const a = props.audio,
     id = props.item.id;
-  if (a?.status[id] === "generating") return "Generating narration";
-  if (a?.status[id] === "failed") return "Narration failed - retry";
+  if (primaryStatus.value === "generating") return "Generating narration";
+  if (primaryStatus.value === "failed") return "Narration failed - retry";
   if (a?.status[id] === "outdated") return "Refresh outdated narration";
   if (a && isPlayingArticle.value)
     return a.paused ? "Resume narration" : "Pause narration";
-  return a?.status[id] === "cached"
+  return primaryStatus.value === "cached"
     ? "Play cached narration"
     : a?.status[id] === "offline"
       ? "Play cached narration (freshness unknown)"
@@ -106,6 +116,24 @@ const actions = ["star", "status"] as const;
             <ListPlus />
           </button>
           <div v-if="options" class="play-options" @click="options = false">
+            <template v-if="audio.mandarin">
+              <button
+                v-for="(label, mode) in modes"
+                :key="mode"
+                @click="audio.run(item.id, false, mode)"
+              >
+                Play {{ label }}
+              </button>
+              <button @click="audio.run(item.id, true, 'en')">
+                Regenerate English
+              </button>
+              <button @click="audio.run(item.id, true, 'zh')">
+                Regenerate Mandarin
+              </button>
+              <button @click="audio.run(item.id, true, 'en-zh')">
+                Regenerate both
+              </button>
+            </template>
             <button style="width: auto" @click="audio.add(item.id, true)">
               Play next</button
             ><button style="width: auto" @click="audio.add(item.id)">
@@ -115,25 +143,25 @@ const actions = ["star", "status"] as const;
         </div>
         <button
           class="voice-action"
-          :class="audio.status[item.id]"
+          :class="primaryStatus"
           :disabled="blocked"
           :aria-label="playTitle()"
           :title="
-            [playTitle(), audio.details?.[item.id]].filter(Boolean).join('\n')
+            [playTitle(), audio.details?.[item.id], audio.zhDetails?.[item.id]]
+              .filter(Boolean)
+              .join('\n')
           "
           @click="audio.run(item.id)"
         >
           <LoaderCircle
-            v-if="audio.status[item.id] === 'generating'"
+            v-if="primaryStatus === 'generating'"
             class="animate-spin"
-          /><TriangleAlert
-            v-else-if="audio.status[item.id] === 'failed'"
-          /><Pause v-else-if="isPlayingArticle && !audio.paused" /><Play
-            v-else
-          />
+          /><TriangleAlert v-else-if="primaryStatus === 'failed'" /><Pause
+            v-else-if="isPlayingArticle && !audio.paused"
+          /><Play v-else />
         </button>
         <button
-          :disabled="blocked || audio.status[item.id] === 'generating'"
+          :disabled="blocked || primaryStatus === 'generating'"
           aria-label="Regenerate narration without playing"
           title="Regenerate narration without playing (Shift + P)"
           @click="audio.run(item.id, true)"

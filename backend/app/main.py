@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import audio, config, history, listening, translation, write_policy
+from . import audio, config, history, listening, mandarin, translation, write_policy
 from . import entry_service as service
 from . import miniflux as mf
 from .live_miniflux import DevelopmentReader, IdentityError, offline_source
@@ -133,9 +133,37 @@ def translation_auth(request, service):
     )
 
 
+def mandarin_enabled():
+    return (
+        (
+            type(source) is mf.SampleReader
+            or (
+                type(source) is DevelopmentReader
+                and (
+                    config.flag("READER_DEV_MANDARIN", "false")
+                    or (
+                        writer is None
+                        and config.flag("READER_READ_ONLY", "false")
+                        and not config.flag("READER_ALLOW_LIVE_WRITES", "false")
+                        and config.flag("READER_VERIFY_DEV_MANDARIN", "false")
+                    )
+                )
+            )
+        )
+        and audio_allowed()
+        and translation_enabled()
+        and config.flag("READER_MANDARIN_ENABLED", "false")
+    )
+
+
 def session_info():
     return {
         "authenticated": True,
+        **(
+            {"mandarin": True}
+            if type(source) is mf.SampleReader and mandarin_enabled()
+            else {}
+        ),
         **(
             {"translation": True}
             if type(source) is mf.SampleReader and translation_enabled()
@@ -212,6 +240,11 @@ async def guard(request: Request, call_next):
         "127.0.0.1:8082",
         "127.0.0.1:8083",
         *(
+            ("127.0.0.1:8086",)
+            if type(source) is mf.SampleReader and mandarin_enabled()
+            else ()
+        ),
+        *(
             ("127.0.0.1:8084", "127.0.0.1:8085")
             if writer and writer.reader.transport is not None
             else ()
@@ -227,7 +260,7 @@ async def guard(request: Request, call_next):
     response.headers.update(
         {
             "Cache-Control": "no-store",
-            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+            "Content-Security-Policy": "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",
         }
@@ -347,6 +380,8 @@ async def connection(request: Request):
         info = {**info, **audio.capabilities()}
     if translation_enabled():
         info = {**info, "translation": True}
+    if mandarin_enabled():
+        info["mandarin"] = True
     verified.add(key)
     return {**info, "remaining": max(0, int(sessions.get(key, 0) - clock()))}
 
@@ -544,13 +579,23 @@ api.include_router(
     dependencies=[Depends(authorize_audio)],
 )
 api.include_router(translation.routes(translator, translation_auth))
+api.include_router(
+    mandarin.routes(current_audio, translator, translation_auth, mandarin_enabled),
+    dependencies=[Depends(authorize_audio)],
+)
 app.include_router(api)
 app.mount(
     "/",
     StaticFiles(
         directory=root
         / (
-            ".tools/dist3b"
+            ".tools/dist3d"
+            if (
+                type(source) is mf.SampleReader
+                and mandarin_enabled()
+                and os.getenv("READER_SAMPLE_BILINGUAL_BUILD") == "true"
+            )
+            else ".tools/dist3b"
             if type(source) is mf.SampleReader
             and os.getenv("READER_SAMPLE_TRANSLATION_BUILD") == "true"
             else "frontend/dist"

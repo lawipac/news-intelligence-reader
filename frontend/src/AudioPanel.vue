@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modes, tracks } from "./useListeningQueue";
 import PreparationManager from "./PreparationManager.vue";
 import { ref, watch, computed } from "vue";
 import {
@@ -25,6 +26,12 @@ const {
   player,
   duration,
   phase,
+  rate,
+  zhSpeed,
+  order,
+  languageStep,
+  strict,
+  gap,
   speed,
   volume,
   follow,
@@ -64,6 +71,19 @@ watch(proposal, (v) => {
   if (v) choice.value?.showModal();
   else choice.value?.close();
 });
+function trackLabel(id: number, lang: "en" | "zh") {
+  const title = lang === "en" ? "EN" : "中文";
+  const status = (lang === "en" ? n.status : n.zhStatus)[id];
+  const mark =
+    ({ cached: "●", failed: "!", generating: "…" } as Record<string, string>)[
+      status
+    ] ?? "–";
+  if (id === active.value && lang === q.language)
+    return title + (paused.value ? " Ⅱ" : " ▶");
+  if (status !== "failed" && id === q.current && q.done.includes(lang))
+    return title + " ✓";
+  return title + " " + mark;
+}
 function drawer() {
   q.drawer = !q.drawer;
 }
@@ -93,6 +113,10 @@ function shortcut(key: string, shift: boolean) {
   return true;
 }
 type Pref = {
+  zh_provider: string;
+  zh_voice: string;
+  zh_speed: number;
+  zh_normalize: boolean;
   gap_ms: number;
   queue_limit: number;
   reverse: boolean;
@@ -117,6 +141,37 @@ type Diagnostics = {
   metrics: Record<string, { median: number; p95: number }>;
   cache: Stats;
 };
+const zhSystem = ref<{
+  ready: boolean;
+  voices?: Record<string, string[]>;
+  device?: string;
+}>();
+const storage = ref<Record<string, number>>();
+const audition = ref(new Audio());
+let previewUrl = "";
+async function previewVoice() {
+  try {
+    if (!prefs.value || (active.value && !paused.value))
+      throw Error("Pause playback before previewing.");
+    problem.value = "Preparing voice preview…";
+    const r = await fetch("/api/mandarin/preview", {
+      method: "POST",
+      headers: { "X-Reader": "1", "Content-Type": "application/json" },
+      body: JSON.stringify(prefs.value),
+      signal: AbortSignal.timeout(95000),
+    });
+    if (!r.ok) throw Error("Voice preview unavailable");
+    const blob = await r.blob();
+    if (!dialog.value?.open || !audition.value) return;
+    URL.revokeObjectURL(previewUrl);
+    audition.value.src = previewUrl = URL.createObjectURL(blob);
+    audition.value.volume = volume.value;
+    problem.value = "";
+    await audition.value.play();
+  } catch (e) {
+    problem.value = (e as Error).message;
+  }
+}
 const diagnostics = ref<Diagnostics>();
 type System = {
   ready: boolean;
@@ -125,7 +180,9 @@ type System = {
   precision: string;
   voices: number;
 };
+const section = ref("Playback");
 async function settings() {
+  section.value = "Playback";
   problem.value = "";
   prefs.value = undefined;
   diagnostics.value = undefined;
@@ -137,6 +194,10 @@ async function settings() {
     prefs.value = await props.api<Pref>("audio/preferences");
     diagnostics.value = await props.api<Diagnostics>("audio/diagnostics");
     stats.value = diagnostics.value.cache;
+    if (props.mandarin) {
+      storage.value = await props.api("mandarin/storage");
+      zhSystem.value = await props.api("mandarin/system");
+    }
     system.value = await props.api<System>("audio/system");
     if (system.value.ready)
       voices.value = await props.api<string[]>("audio/voices");
@@ -161,16 +222,27 @@ async function save() {
     problem.value = (e as Error).message;
   }
 }
-async function clearCache() {
+async function clearCache(language = "") {
   if (!confirm("Clear cached audio except protected recordings?")) return;
   try {
-    stats.value = await props.api<Stats>("audio/cache", {}, "DELETE");
+    stats.value = await props.api<Stats>(
+      "audio/cache" + (language ? "?language=" + language : ""),
+      {},
+      "DELETE",
+    );
+    if (props.mandarin) storage.value = await props.api("mandarin/storage");
     changed();
   } catch (e) {
     problem.value = (e as Error).message;
   }
 }
 defineExpose({
+  q,
+  modes,
+  languageStep,
+  mandarin: props.mandarin,
+  zhDetails: n.zhDetails,
+  zhStatus: n.zhStatus,
   queueIds: () => q.rows.map((r) => r.id),
   manager: () => managerRef.value?.show(),
   phase,
@@ -207,7 +279,12 @@ defineExpose({
       :selected="selected"
       @update="n.refresh"
     />
-    <dialog ref="dialog" class="audio-options" aria-label="Audio settings">
+    <dialog
+      @close="audition?.pause()"
+      ref="dialog"
+      class="audio-options"
+      aria-label="Audio settings"
+    >
       <div class="flex justify-between">
         <h2>Audio settings</h2>
         <button aria-label="Close audio settings" @click="dialog?.close()">
@@ -260,124 +337,286 @@ defineExpose({
       </details>
       <p role="alert" v-if="problem">{{ problem }}</p>
       <form v-if="prefs" @submit.prevent="save">
-        <label
-          >Voice<select v-model="prefs.voice" @change="prefs.mix = null">
-            <option v-for="v in voices" :key="v">{{ v }}</option>
-          </select></label
-        >
-        <label
-          >Blend<select v-model="prefs.mix">
-            <option :value="null">None</option>
-            <option
-              v-for="v in voices.filter(
-                (v) => v[0] === prefs?.voice[0] && v !== prefs?.voice,
-              )"
-              :key="v"
+        <template v-if="mandarin">
+          <div role="group" class="audio-tabs" aria-label="Audio sections">
+            <button
+              type="button"
+              v-for="name in [
+                'Playback',
+                'English',
+                'Mandarin',
+                'Queue',
+                'Storage',
+              ]"
+              :key="name"
+              :aria-pressed="section === name"
+              @click="section = name"
             >
-              {{ v }}
-            </option>
-          </select></label
-        >
-        <label v-if="prefs.mix"
-          >Blend weight {{ Math.round(prefs.weight * 100) }}%<input
-            type="range"
-            min="0"
-            max="1"
-            step=".05"
-            v-model.number="prefs.weight"
-        /></label>
-        <label
-          >Synthesis speed<input
-            type="number"
-            required
-            min=".65"
-            max="1.4"
-            step=".01"
-            v-model.number="prefs.speed"
-        /></label>
-        <label
-          >Paragraph pause (ms)<input
-            type="number"
-            required
-            min="0"
-            max="1500"
-            v-model.number="prefs.pause_ms"
-        /></label>
-        <label
-          >Enhanced narration<input type="checkbox" v-model="prefs.enhanced"
-        /></label>
-        <label
-          >Headline only<input type="checkbox" v-model="prefs.headline"
-        /></label>
-        <label
-          >Playback speed<select v-model.number="speed" @change="playback">
-            <option
-              v-for="n in [0.75, 0.85, 0.9, 0.95, 1, 1.1, 1.25, 1.5, 1.75, 2]"
-              :key="n"
-              :value="n"
+              {{ name }}
+            </button>
+          </div>
+        </template>
+        <div v-show="!mandarin || section === 'English'">
+          <label
+            >Voice<select v-model="prefs.voice" @change="prefs.mix = null">
+              <option v-for="v in voices" :key="v">{{ v }}</option>
+            </select></label
+          >
+          <label
+            >Blend<select v-model="prefs.mix">
+              <option :value="null">None</option>
+              <option
+                v-for="v in voices.filter(
+                  (v) => v[0] === prefs?.voice[0] && v !== prefs?.voice,
+                )"
+                :key="v"
+              >
+                {{ v }}
+              </option>
+            </select></label
+          >
+          <label v-if="prefs.mix"
+            >Blend weight {{ Math.round(prefs.weight * 100) }}%<input
+              type="range"
+              min="0"
+              max="1"
+              step=".05"
+              v-model.number="prefs.weight"
+          /></label>
+          <label
+            >Synthesis speed<input
+              type="number"
+              required
+              min=".65"
+              max="1.4"
+              step=".01"
+              v-model.number="prefs.speed"
+          /></label>
+          <label
+            >Paragraph pause (ms)<input
+              type="number"
+              required
+              min="0"
+              max="1500"
+              v-model.number="prefs.pause_ms"
+          /></label>
+          <label
+            >Enhanced narration<input type="checkbox" v-model="prefs.enhanced"
+          /></label>
+        </div>
+        <div v-if="mandarin" v-show="section === 'Mandarin'">
+          <h3>
+            Mandarin · {{ zhSystem?.ready ? zhSystem.device : "Offline" }}
+          </h3>
+          <label
+            >Mandarin provider<select
+              v-model="prefs.zh_provider"
+              :disabled="!zhSystem?.ready"
+              @change="
+                prefs.zh_voice =
+                  prefs.zh_provider === 'ko' ? 'zm_yunyang' : 'Serena';
+                prefs.zh_speed = 1;
+              "
             >
-              {{ n }}×
-            </option>
-          </select></label
-        >
-        <label
-          >Volume<input
-            type="range"
-            min="0"
-            max="1"
-            step=".01"
-            v-model.number="volume"
-            @input="playback"
-        /></label>
-        <label
-          >Between articles (ms)<input
-            type="number"
-            required
-            min="0"
-            max="10000"
-            v-model.number="prefs.gap_ms"
-        /></label>
-        <label
-          >Reverse display order<input type="checkbox" v-model="prefs.reverse"
-        /></label>
-        <label
-          >Queue limit<input
-            type="number"
-            required
-            min="1"
-            max="500"
-            v-model.number="prefs.queue_limit"
-        /></label>
-        <label
-          >Follow playing article<select v-model="follow">
-            <option value="smart">Smart follow</option>
-            <option value="always">Always</option>
-            <option value="off">Off</option>
-          </select></label
-        >
-        <label
-          >Storage limit (GB)<input
-            type="number"
-            required
-            min="1"
-            max="100"
-            v-model.number="prefs.gb"
-        /></label>
-        <label
-          >Prepare ahead (articles)<input
-            type="number"
-            required
-            min="1"
-            max="20"
-            v-model.number="prefs.lookahead"
-        /></label>
+              <option value="ko">Kokoro</option>
+              <option value="17">Qwen 1.7B</option>
+              <option value="06">Qwen 0.6B</option>
+            </select></label
+          >
+          <label
+            >Mandarin voice<select
+              :disabled="!zhSystem?.ready"
+              v-model="prefs.zh_voice"
+            >
+              <option
+                v-for="voice in zhSystem?.voices?.[prefs.zh_provider] ?? [
+                  prefs.zh_voice,
+                ]"
+                :key="voice"
+              >
+                {{ voice }}
+              </option>
+            </select></label
+          >
+          <p class="meta" v-if="prefs.zh_provider !== 'ko'">
+            Experimental · Slower than real time
+          </p>
+          <label v-else
+            >Mandarin synthesis speed<input
+              type="number"
+              required
+              min=".75"
+              max="1.25"
+              step=".05"
+              v-model.number="prefs.zh_speed"
+          /></label>
+          <label
+            >Normalize pronunciation<input
+              type="checkbox"
+              v-model="prefs.zh_normalize"
+          /></label>
+          <label
+            >Mandarin playback speed<select
+              v-model.number="zhSpeed"
+              @change="playback"
+            >
+              <option
+                v-for="r in [0.75, 0.85, 0.9, 0.95, 1, 1.1, 1.25, 1.5, 1.75, 2]"
+                :key="r"
+                :value="r"
+              >
+                {{ r }}×
+              </option>
+            </select></label
+          >
+          <div class="flex items-center justify-between">
+            <button
+              type="button"
+              @click="previewVoice"
+              :disabled="!zhSystem?.ready"
+            >
+              Preview voice
+            </button>
+            <a href="http://127.0.0.1:8882/" target="_blank" rel="noreferrer"
+              >Open Voice Studio</a
+            >
+          </div>
+        </div>
+        <div v-show="!mandarin || section === 'Playback'">
+          <template v-if="mandarin">
+            <h3>Listening</h3>
+            <label
+              >Listening order<select v-model="q.mode">
+                <option
+                  v-for="(label, mode) in modes"
+                  :key="mode"
+                  :value="mode"
+                >
+                  {{ label }}
+                </option>
+              </select></label
+            >
+            <label
+              >Between languages (ms)<input
+                type="number"
+                required
+                min="0"
+                max="5000"
+                :value="gap"
+                @change="
+                  gap = Math.min(
+                    5000,
+                    Math.max(
+                      0,
+                      Number(($event.target as HTMLInputElement).value),
+                    ),
+                  )
+                "
+            /></label>
+            <label
+              >Require both languages<input type="checkbox" v-model="strict"
+            /></label>
+          </template>
+          <label
+            >Headline only<input type="checkbox" v-model="prefs.headline"
+          /></label>
+          <label
+            >{{ mandarin ? "English playback speed" : "Playback speed"
+            }}<select v-model.number="speed" @change="playback">
+              <option
+                v-for="n in [0.75, 0.85, 0.9, 0.95, 1, 1.1, 1.25, 1.5, 1.75, 2]"
+                :key="n"
+                :value="n"
+              >
+                {{ n }}×
+              </option>
+            </select></label
+          >
+          <label
+            >Volume<input
+              type="range"
+              min="0"
+              max="1"
+              step=".01"
+              v-model.number="volume"
+              @input="playback"
+          /></label>
+          <label
+            >Between articles (ms)<input
+              type="number"
+              required
+              min="0"
+              max="10000"
+              v-model.number="prefs.gap_ms"
+          /></label>
+        </div>
+        <div v-show="!mandarin || section === 'Queue'">
+          <label
+            >Reverse display order<input
+              type="checkbox"
+              v-model="prefs.reverse"
+          /></label>
+          <label
+            >Queue limit<input
+              type="number"
+              required
+              min="1"
+              max="500"
+              v-model.number="prefs.queue_limit"
+          /></label>
+          <label
+            >Follow playing article<select v-model="follow">
+              <option value="smart">Smart follow</option>
+              <option value="always">Always</option>
+              <option value="off">Off</option>
+            </select></label
+          >
+          <label
+            >Prepare ahead (articles)<input
+              type="number"
+              required
+              min="1"
+              max="20"
+              v-model.number="prefs.lookahead"
+          /></label>
+        </div>
+        <div v-show="!mandarin || section === 'Storage'">
+          <label
+            >Storage limit (GB)<input
+              type="number"
+              required
+              min="1"
+              max="100"
+              v-model.number="prefs.gb"
+          /></label>
+          <div v-if="storage && mandarin" class="meta">
+            <h3>Storage</h3>
+            English {{ (storage.en / 1e6).toFixed(1) }} MB · 中文
+            {{ (storage.zh / 1e6).toFixed(1) }} MB · Previous
+            {{ (storage.previous / 1e6).toFixed(1) }} MB
+            <div>
+              <button type="button" @click="clearCache('en')">
+                Clear English</button
+              ><button type="button" @click="clearCache('zh')">
+                Clear Mandarin
+              </button>
+            </div>
+          </div>
+        </div>
         <p v-if="stats" class="meta">
           {{ stats.count }} files · {{ (stats.bytes / 1e6).toFixed(2) }} MB · No
           age expiry. Voice changes apply to missing audio only.
         </p>
         <div class="flex justify-between">
-          <button type="button" @click="clearCache">Clear cache</button
-          ><button :disabled="!voices.length">Save preferences</button>
+          <button
+            v-if="!mandarin || section === 'Storage'"
+            type="button"
+            @click="clearCache()"
+          >
+            Clear cache</button
+          ><button :disabled="!voices.length && !mandarin">
+            Save preferences
+          </button>
         </div>
       </form>
     </dialog>
@@ -410,7 +649,11 @@ defineExpose({
         >
           <button
             class="jump"
-            :title="n.details[row.id]"
+            :title="
+              [n.details[row.id], n.zhDetails[row.id]]
+                .filter(Boolean)
+                .join(String.fromCharCode(10))
+            "
             :aria-current="row.id === q.current ? 'true' : undefined"
             @click="jump(row.id)"
           >
@@ -422,8 +665,18 @@ defineExpose({
                   : row.id === preparing
                     ? "preparing"
                     : row.state +
-                      (n.status[row.id] === "cached" ? " · ready" : "")
-              }}</small
+                      (!mandarin && n.status[row.id] === "cached"
+                        ? " · ready"
+                        : "")
+              }}<span v-if="mandarin">
+                ·
+                <template
+                  v-for="lang in row.id === q.current ? order : tracks(q.mode)"
+                  :key="lang"
+                >
+                  {{ trackLabel(row.id, lang) }}</template
+                ></span
+              ></small
             >{{
               row.title ||
               items.find((r) => r.id === row.id)?.title ||
@@ -489,6 +742,34 @@ defineExpose({
         </button>
       </div>
       <div class="transport">
+        <template v-if="mandarin && q.current && !q.complete">
+          <button
+            v-if="order.length === 2"
+            title="Previous language (Alt+K)"
+            aria-label="Previous language"
+            :disabled="q.language === order[0]"
+            @click="languageStep(-1)"
+          >
+            ‹
+          </button>
+          <button
+            class="language-tag"
+            :data-lang="q.language"
+            title="Restart language"
+            @click="q.current && start(q.current, 0, undefined, true)"
+          >
+            {{ q.language === "zh" ? "中文" : "EN" }}
+          </button>
+          <button
+            v-if="order.length === 2"
+            title="Next language (Alt+J)"
+            aria-label="Next language"
+            :disabled="q.language === order[1]"
+            @click="languageStep(1)"
+          >
+            ›
+          </button>
+        </template>
         <template v-if="q.complete"
           ><button @click="replay">Replay</button
           ><button
@@ -548,7 +829,7 @@ defineExpose({
           >
           <select
             aria-label="Player speed"
-            v-model.number="speed"
+            v-model.number="rate"
             @change="playback"
           >
             <option
@@ -597,6 +878,22 @@ defineExpose({
   </Teleport>
 </template>
 <style>
+.audio-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 12px 0;
+}
+.audio-tabs button {
+  font-size: 14px;
+  border-radius: 7px;
+  padding: 7px 8px;
+}
+.audio-tabs button[aria-pressed="true"] {
+  background: #274465;
+  color: #cae4ff;
+}
+
 .audio-options {
   width: min(94vw, 480px);
   padding: 22px;

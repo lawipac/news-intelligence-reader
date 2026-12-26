@@ -615,3 +615,10 @@ article h2 button:has(.zh-head) {
 .translation-panel button:disabled {
   opacity: 0.6;
 }
+.mode-picker{max-width:155px;background:#243346;border-radius:6px;padding:6px;color:#c0e0ff}
+.play-menu:has(.mode-picker), .transport:has(.language-tag){flex-wrap:wrap}
+.audio-options h3{font-weight:600;color:var(--blue);margin-top:16px;border-top:1px solid #384655;padding-top:10px}
+.language-tag,article[data-language="zh"] :is(.zh-head,.zh-text),article[data-language="en"] :is(.en-head,.en-text){color:#91e3cd}
+.tools .play-options{max-height:min(42vh,390px);overflow:auto;min-width:214px}
+.tools .play-options button{display:block;width:100%!important;text-align:left}
+@media(max-width:540px){.play-menu:has(.mode-picker){max-width:100%}.mode-picker{order:5;flex-basis:100%;max-width:100%}.tools .play-options{right:-55px}}

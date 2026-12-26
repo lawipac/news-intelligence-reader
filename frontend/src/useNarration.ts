@@ -1,6 +1,8 @@
 import { reactive, onUnmounted, watch, ref } from "vue";
 import type { Entry } from "./feed";
 export type Inputs = {
+  mandarin?: boolean;
+  translatedAudio?: (id: number) => void;
   items: Entry[];
   reveal: (id: number) => Promise<void>;
   view: string;
@@ -17,6 +19,7 @@ export type Job = {
   offline: boolean;
   error: string;
   unavailable?: boolean;
+  recorded?: { provider: string; voice: string; speed: number };
 };
 export function useNarration(p: Inputs) {
   const status = reactive<Record<number, string>>({}),
@@ -99,7 +102,10 @@ export function useNarration(p: Inputs) {
     closed = true;
     clearTimeout(recovery);
   });
-  async function request(id: number, mode: "play" | "prepare" | "regenerate") {
+  async function request(
+    id: number,
+    mode: "play" | "prepare" | "regenerate" | "second",
+  ) {
     const before = status[id];
     status[id] = "generating";
     try {
@@ -133,7 +139,7 @@ export function useNarration(p: Inputs) {
   }
   function generate(
     id: number,
-    mode: "play" | "prepare" | "regenerate" = "play",
+    mode: "play" | "prepare" | "regenerate" | "second" = "play",
   ): Promise<Job> {
     const old = pending.get(id);
     if (old && mode === "play" && speculative?.state === "queued") {
@@ -155,5 +161,50 @@ export function useNarration(p: Inputs) {
     pending.set(id, result);
     return result;
   }
-  return { details, withdraw, status, notice, previous, refresh, generate };
+  const zhDetails = reactive<Record<number, string>>({});
+  const zhStatus = reactive<Record<number, string>>({});
+  async function narrate(
+    id: number,
+    lang: string,
+    mode: "play" | "prepare" | "second" | "regenerate" = "play",
+  ) {
+    if (lang === "en") return generate(id, mode);
+    if (!p.mandarin) throw Error("Mandarin unavailable");
+    zhStatus[id] = "generating";
+    try {
+      let job = await p.api<Job>("mandarin/" + id + "/" + mode, {});
+      p.translatedAudio?.(id);
+      let delay = 50;
+      const deadline = Date.now() + 420000;
+      while (["queued", "generating"].includes(job.state)) {
+        await new Promise((r) => setTimeout(r, delay));
+        if (closed || Date.now() > deadline)
+          throw Error("Mandarin preparation timed out");
+        job = await p.api<Job>("audio/jobs/" + job.id);
+        delay = Math.min(800, delay * 1.45);
+      }
+      if (job.state !== "ready")
+        throw Error(job.error || "Mandarin unavailable");
+      zhStatus[id] = "cached";
+      if (job.recorded)
+        zhDetails[id] =
+          "中文 · " + job.recorded.voice + " · " + job.recorded.speed + "×";
+      return job;
+    } catch (e) {
+      zhStatus[id] = "failed";
+      throw e;
+    }
+  }
+  return {
+    zhStatus,
+    zhDetails,
+    narrate,
+    details,
+    withdraw,
+    status,
+    notice,
+    previous,
+    refresh,
+    generate,
+  };
 }

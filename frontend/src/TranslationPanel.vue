@@ -420,7 +420,18 @@ function key(e: KeyboardEvent, id?: number) {
   e.preventDefault();
   return true;
 }
-defineExpose({ state, rows, errors, busy, label, toggle, open, missing, key });
+defineExpose({
+  refresh,
+  state,
+  rows,
+  errors,
+  busy,
+  label,
+  toggle,
+  open,
+  missing,
+  key,
+});
 </script>
 <template>
   <div class="language-strip">

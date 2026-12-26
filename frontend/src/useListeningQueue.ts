@@ -1,5 +1,21 @@
 import { computed, ref, onUnmounted } from "vue";
 import type { Inputs } from "./useNarration";
+export type Language = "en" | "zh";
+export const modes = {
+  en: "English",
+  zh: "中文",
+  "en-zh": "English → 中文",
+  "zh-en": "中文 → English",
+};
+export type Mode = keyof typeof modes;
+export function tracks(mode: Mode) {
+  return mode.split("-") as Language[];
+}
+export function following(mode: Mode, current: Language, done: Language[]) {
+  const list = tracks(mode);
+  if (!list.includes(current)) return;
+  return list.find((l) => l !== current && !done.includes(l));
+}
 export type Track = {
   id: number;
   title?: string;
@@ -7,6 +23,11 @@ export type Track = {
   verify?: boolean;
 };
 type Saved = {
+  language?: Language;
+  mode?: Mode;
+  override?: Mode | null;
+  done?: Language[];
+  recording?: string;
   rows: Track[];
   current: number;
   position: number;
@@ -31,6 +52,14 @@ export function unique(rows: Track[], limit: number) {
     .slice(0, limit);
 }
 export function useListeningQueue(p: Inputs) {
+  const savedMode = localStorage.getItem("reader.mode") as Mode;
+  const mode = ref<Mode>(
+    p.mandarin && Object.hasOwn(modes, savedMode) ? savedMode : "en",
+  );
+  const language = ref<Language>(tracks(mode.value)[0]),
+    done = ref<Language[]>([]),
+    override = ref<Mode>(),
+    recording = ref("");
   const rows = ref<Track[]>([]),
     current = ref<number>(),
     position = ref(0),
@@ -73,6 +102,13 @@ export function useListeningQueue(p: Inputs) {
           verify: true,
           title: p.items.find((i) => i.id === r.id)?.title,
         }));
+        if (p.mandarin) {
+          language.value = q.language ?? "en";
+          override.value = q.override ?? undefined;
+          done.value = q.done ?? [];
+          recording.value = q.recording ?? "";
+          if (q.mode) mode.value = q.mode;
+        }
         current.value = q.current;
         position.value = q.position;
         listened.value = q.listened;
@@ -88,6 +124,16 @@ export function useListeningQueue(p: Inputs) {
     changed = true;
     const data = {
       rows: rows.value.map(({ id, state }) => ({ id, state })),
+      ...(p.mandarin
+        ? {
+            mode: mode.value,
+            language:
+              cursor === current.value ? language.value : tracks(mode.value)[0],
+            override: cursor === current.value ? override.value : null,
+            recording: cursor === current.value ? recording.value : "",
+            done: cursor === current.value ? done.value : [],
+          }
+        : {}),
       current: cursor ?? null,
       position: cursor === current.value ? position.value : 0,
       listened: listened.value,
@@ -143,6 +189,11 @@ export function useListeningQueue(p: Inputs) {
     );
   }
   return {
+    mode,
+    language,
+    done,
+    recording,
+    override,
     rows,
     current,
     position,

@@ -70,9 +70,11 @@ const modeLabel = computed(() =>
         : "Interactive",
 );
 
+const mandarin = ref(false);
 const translated = ref(false),
   tr = ref<InstanceType<typeof TranslationPanel>>();
 type AudioSupport = {
+  mandarin?: boolean;
   translation?: boolean;
   audio?: boolean;
   api_version?: number;
@@ -81,6 +83,7 @@ type AudioSupport = {
 const audioMismatch = ref(false);
 function configureAudio(info: AudioSupport) {
   translated.value = !!info.translation;
+  mandarin.value = !!info.mandarin;
   const compatible =
     info.api_version === 2 &&
     [
@@ -228,7 +231,9 @@ async function api<T>(
     body
       ? {
           method,
-          signal: signal ?? AbortSignal.timeout(20000),
+          signal:
+            signal ??
+            AbortSignal.timeout(path.startsWith("mandarin/") ? 40000 : 20000),
           headers: { "Content-Type": "application/json", "X-Reader": "1" },
           body: JSON.stringify(body),
         }
@@ -540,6 +545,29 @@ const keys = computed(() => [
 function key(event: KeyboardEvent) {
   if (help.value?.open || audio.value?.opened()) return;
   if (
+    mandarin.value &&
+    signed.value &&
+    shortcuts.value &&
+    audio.value?.active &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    !event.repeat &&
+    !event.isComposing &&
+    !dialog.value?.open &&
+    !menu.value &&
+    !diagnostics.value?.open &&
+    ["j", "k"].includes(event.key.toLowerCase()) &&
+    !(event.target as HTMLElement).closest(
+      "input,textarea,select,[contenteditable]",
+    )
+  ) {
+    event.preventDefault();
+    audio.value.languageStep(event.key.toLowerCase() === "j" ? 1 : -1);
+    return;
+  }
+  if (
     tr.value &&
     signed.value &&
     shortcuts.value &&
@@ -684,6 +712,8 @@ onUnmounted(() => {
       v-if="signed && audioEnabled"
       ref="audio"
       :sample="!live"
+      :mandarin="mandarin"
+      :translated-audio="(id: number) => tr?.refresh([id]).catch(() => {})"
       :items="entries"
       :reveal="reveal"
       :view="view.id"
@@ -831,6 +861,9 @@ onUnmounted(() => {
           v-for="[keyName, action] in audioEnabled
             ? [
                 ...keys,
+                ...(mandarin
+                  ? [['Alt + J / K', 'Next / previous language']]
+                  : []),
                 ['P (list)', 'Play or pause narration'],
                 ['Shift + P', 'Regenerate narration'],
                 ['Space', 'Pause or resume on a focused headline or page'],
@@ -959,7 +992,26 @@ onUnmounted(() => {
             @click="audio.all()"
           >
             <Play /> Play All</button
-          ><button :disabled="blocked" @click="audio.manager()">Prepare</button>
+          ><select
+            class="mode-picker"
+            aria-label="Listening mode"
+            v-if="mandarin"
+            v-model="audio.q.mode"
+          >
+            <option
+              v-for="(label, value) in audio.modes"
+              :key="value"
+              :value="value"
+            >
+              {{ label }}
+            </option></select
+          ><button
+            :disabled="blocked"
+            @click="audio.manager()"
+            :title="mandarin ? 'Prepare English audio' : ''"
+          >
+            Prepare
+          </button>
           <button
             aria-label="Play options"
             :aria-expanded="playOptions"
@@ -1045,6 +1097,9 @@ onUnmounted(() => {
         :key="item.id"
         :class="item.status"
         :data-track="item.id"
+        :data-language="
+          mandarin && audio?.active === item.id ? audio.q.language : undefined
+        "
         :data-playing="audio?.active === item.id ? audio.phase : undefined"
         @focusin="selected = item.id"
         @click="selected = item.id"
@@ -1075,13 +1130,15 @@ onUnmounted(() => {
         </ArticleActions>
         <h2>
           <button :aria-disabled="blocked" @click="open(item)">
-            <span v-if="tr?.state(item.id) !== 2">{{ item.title }}</span>
+            <span class="en-head" v-if="tr?.state(item.id) !== 2">{{
+              item.title
+            }}</span>
             <span lang="zh-Hans" class="zh-head" v-if="tr?.state(item.id)">{{
               tr.rows[item.id]?.active?.title || tr.missing(item.id)
             }}</span>
           </button>
         </h2>
-        <p v-if="tr?.state(item.id) !== 2">
+        <p class="en-text" v-if="tr?.state(item.id) !== 2">
           {{ item.excerpt || "No feed text available." }}
         </p>
         <p

@@ -221,12 +221,14 @@ class Translations:
         finally:
             self.pending.pop(i, None)
 
-    async def submit(self, i, j, authorized):
+    async def submit(self, i, j, authorized, *, admission=None):
         self.current(i, j.source)
         if not j.force and self.status(i)["active"]:
             return self.status(i, True)
         # Audio uses 0–2 for playback, 3–4 for preparation.
         priority = [2.5, 4.1, 4.2, 4.3, 4.4, 4.5][j.priority]
+        if admission is not None:
+            priority = admission
         if i in self.pending:
             other, slot, task = self.pending[i]
             if (other.source, other.model) != (j.source, j.model):

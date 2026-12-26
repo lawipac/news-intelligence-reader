@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import time
 import wave
+from typing import Literal
 from uuid import uuid4
 
 import httpx
@@ -15,7 +16,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import history
+from . import history, mandarin
 from .audio_cache import Cache, Preferences, briefing, signature
 from .dispatch import Dispatcher
 from .preparation import Preparation, preparation_routes
@@ -56,6 +57,7 @@ class Audio:
             timeout=httpx.Timeout(self.timeout, connect=5),
         )
         self.cache = Cache(history.database().parent, dev=dev)
+        self.zh = mandarin.Provider()
         self.jobs = {}
         self.pending = {}
         self.worker = Dispatcher()
@@ -75,6 +77,7 @@ class Audio:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await self.http.aclose()
+        await self.zh.http.aclose()
         self.cache.db.close()
 
     def remember(self, items):
@@ -120,7 +123,7 @@ class Audio:
         async with self.validation:
             return await asyncio.to_thread(self.cache.valid, row)
 
-    async def work(self, job, article, key, q, force):
+    async def work(self, job, article, key, q, force, authorized=None):
         c = self.cache
         start = time.perf_counter()
         c.protected.add(key)
@@ -132,7 +135,10 @@ class Audio:
                     job.update(state="ready", clip=old["id"], hit=True)
                     c.pin(old["id"], job["priority"] <= 2)
                     return
-            if not re.search("[a-zA-Z]", q["input"]) or len(q["input"]) > 6500:
+            zh = key.startswith("zh:")
+            if not zh and (
+                not re.search("[a-zA-Z]", q["input"]) or len(q["input"]) > 6500
+            ):
                 job.update(
                     state="failed",
                     error="No English text available or too long. Try headline only.",
@@ -146,6 +152,18 @@ class Audio:
                     return
                 job["state"] = "generating"
                 self.worker.record("wait", start)
+                if zh:
+                    if not authorized():
+                        raise ValueError
+                    async with asyncio.timeout(390):
+                        rev, identity, data = await self.zh.render(q)
+                    if not authorized():
+                        raise ValueError
+                    uid = c.publish(article, key, q, identity, rev, data)
+                    job["recorded"] = {k: q[k] for k in ("provider", "voice", "speed")}
+                    c.pin(uid)
+                    job.update(state="ready", clip=uid, hit=False)
+                    return
                 async with asyncio.timeout(self.timeout):
                     if time.monotonic() < self.backoff and job["priority"] >= 2:
                         raise ConnectionError
@@ -186,7 +204,9 @@ class Audio:
                 unavailable=isinstance(
                     exc, (ConnectionError, TimeoutError, httpx.TransportError, OSError)
                 ),
-                error="Cache write failed"
+                error="Mandarin synthesis unavailable. Check Studio or retry."
+                if key.startswith("zh:")
+                else "Cache write failed"
                 if isinstance(exc, OSError)
                 and not isinstance(exc, (ConnectionError, TimeoutError))
                 else "Narration unavailable. Check Kokoro and retry.",
@@ -209,6 +229,9 @@ class Audio:
             raise HTTPException(422, "No English text available for narration")
         if len(q["input"]) > 6500 and (force or not self.cache.lookup(key)):
             raise HTTPException(422, "Try headline only")
+        return self.enqueue(item, force, priority, key, q, fallback)
+
+    def enqueue(self, item, force, priority, key, q, fallback=False, authorized=None):
         if key in self.pending:
             active = next(
                 j
@@ -241,7 +264,9 @@ class Audio:
             "fallback": fallback,
         }
         self.jobs[jid] = job
-        self.pending[key] = asyncio.create_task(self.work(job, item.id, key, q, force))
+        self.pending[key] = asyncio.create_task(
+            self.work(job, item.id, key, q, force, authorized)
+        )
         return job
 
 
@@ -304,7 +329,12 @@ def routes(current):
 
     @router.put("/audio/preferences")
     async def save(p: Preferences):
-        available = await voices()
+        mandarin.validate(p)
+        old = current().cache.p
+        if (p.voice, p.mix) != (old.voice, old.mix):
+            available = await voices()
+        else:
+            available = [p.voice, p.mix]
         if p.voice not in available or (
             p.mix is not None and (p.mix not in available or p.mix[0] != p.voice[0])
         ):
@@ -393,6 +423,10 @@ def routes(current):
             await asyncio.wait({task}, timeout=0.035)
         return job
 
+    @router.post("/entries/{entry_id}/audio/second")
+    async def second(entry_id: int):
+        return submit(entry_id, False, 0.5)
+
     @router.post("/entries/{entry_id}/audio/prepare")
     async def prepare(entry_id: int):
         return submit(entry_id, False, 2)
@@ -430,9 +464,9 @@ def routes(current):
         return current().cache.stats()
 
     @router.delete("/audio/cache")
-    async def clear():
+    async def clear(language: Literal["en", "zh"] | None = None):
         c = current().cache
-        c.prune(clear=True)
+        c.prune(clear=True, language=language)
         return c.stats()
 
     @router.post("/audio/{uid}/keep")

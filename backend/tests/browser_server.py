@@ -46,15 +46,22 @@ if sys.argv[1:] == ["--endurance"]:
         )
         for i in range(500)
     ]
-elif sys.argv[1:] == ["--queue"]:
+elif sys.argv[1:] in (["--queue"], ["--bilingual"]):
     import io
     import wave
 
     import httpx
 
+    key = Path(directory.name) / "mock.key"
+    key.write_text("m" * 40)
+    os.environ.update(
+        READER_TTS_ENABLED="true",
+        READER_TRANSLATION_ENABLED=str("--bilingual" in sys.argv),
+        READER_TRANSLATION_KEY_FILE=str(key),
+        READER_MANDARIN_ENABLED=str("--bilingual" in sys.argv),
+        READER_MANDARIN_KEY_FILE=str(key),
+    )
     from app import main
-
-    os.environ["READER_TTS_ENABLED"] = "true"
 
     def mock_voice(request):
         path = request.url.path
@@ -67,7 +74,36 @@ elif sys.argv[1:] == ["--queue"]:
             )
         if path == "/v1/voices":
             return httpx.Response(200, json={"voices": ["bf_emma"]})
-        assert path == "/v1/audio/speech"
+        if path == "/v1/translate":
+            return httpx.Response(
+                200,
+                json={
+                    "title": "清晨",
+                    "excerpt": "渡轮已到港。",
+                    "model": "Qwen3-8B",
+                    "policy": "test",
+                    "glossary": "a" * 64,
+                    "version": "b" * 64,
+                    "ms": 1,
+                    "validated": True,
+                    "target": "zh-Hans",
+                },
+            )
+        if path == "/v1/capabilities":
+            return httpx.Response(
+                200,
+                json={
+                    "voices": {
+                        "ko": ["zm_yunyang"],
+                        "17": ["Serena"],
+                        "06": ["Serena"],
+                    },
+                    "rate": 24000,
+                },
+            )
+        if path == "/v1/health":
+            return httpx.Response(200, json={"device": "mock"})
+        assert path in ("/v1/audio/speech", "/v1/synthesize")
         buf = io.BytesIO()
         with wave.open(buf, "wb") as f:
             f.setparams((1, 2, 24000, 0, "NONE", ""))
@@ -79,7 +115,17 @@ elif sys.argv[1:] == ["--queue"]:
         )
 
     cls = main.audio.Audio
-    main.audio.Audio = lambda: cls(httpx.MockTransport(mock_voice))
+
+    def mock_audio():
+        audio = cls(httpx.MockTransport(mock_voice))
+        audio.zh.http._transport = httpx.MockTransport(mock_voice)
+        return audio
+
+    main.audio.Audio = mock_audio
+    original = main.translation.Translations
+    main.translation.Translations = lambda *args: original(
+        *args, transport=httpx.MockTransport(mock_voice)
+    )
 elif not sys.argv[1:]:
     import asyncio
     import json
@@ -141,7 +187,9 @@ elif development:
 uvicorn.run(
     "app.main:app",
     host="127.0.0.1",
-    port=5173
+    port=8086
+    if "--bilingual" in sys.argv
+    else 5173
     if sys.argv[1:] == ["--queue"]
     else 8085
     if interactive

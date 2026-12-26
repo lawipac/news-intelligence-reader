@@ -18,6 +18,11 @@ class Progress(BaseModel, extra="forbid"):
     position: float = Field(ge=0, le=86400)
     listened: float = Field(ge=0, le=1e9)
     complete: bool = False
+    language: Literal["en", "zh"] = "en"
+    mode: Literal["en", "zh", "en-zh", "zh-en"] = "en"
+    override: Literal["en", "zh", "en-zh", "zh-en"] | None = None
+    done: list[Literal["en", "zh"]] = Field(default_factory=list, max_length=2)
+    recording: str = Field(default="", pattern="^([a-f0-9]{32})?$")
 
     @model_validator(mode="after")
     def consistent(self):
