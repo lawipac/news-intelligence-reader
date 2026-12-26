@@ -34,7 +34,9 @@ Open [the synthetic Reader](http://127.0.0.1:8083/) and sign in with the existin
 
 SQLite is separate per sample or verified development library. The active pointer is scoped by article and source hash including language direction. Each version records provider-specific model revision, glossary digest, policy, target, timing and timestamp. Source changes hide outdated text from the current article and retain it in history. A model or glossary update does not replace saved text. New results activate inside one transaction after source and session rechecks. No automatic expiry. A future Mandarin recording must use the exact active translation version.
 
-The browser orders work by explicit request, focus, playback, visibility, look-ahead and batch. The backend deduplicates in-flight requests, bounds pending work and uses the same non-preemptive dispatcher as English synthesis. Playback and immediate audio preparation take priority. Cached audio bypasses model admission. The 30-second Reader deadline includes the dispatcher wait. Studio validation permits one stricter retry and no automatic provider switch. Users can retry after recovery. The checks reduce formatting and numeric errors but do not establish semantic correctness.
+The browser orders work by explicit request, focus, playback, visibility, look-ahead and batch. The backend deduplicates in-flight requests, bounds pending work and uses the same non-preemptive dispatcher as English synthesis. Playback and immediate audio preparation take priority. Cached audio bypasses model admission. From Phase 3D.12, the Reader allows 60 seconds including dispatcher wait, with a 30-second timeout per Studio request. Studio retries validation once per model, splitting the headline and excerpt into separate requests if Chinese is missing. It validates against the original text and saved glossary. Recognized names such as COVID-19 can use Chinese equivalents while nearby amounts still require numerical agreement.
+
+After a recognized validation rejection, the Reader rechecks authorization and source freshness before trying local HY-MT1.5-7B once. Explicit Tencent requests never switch back. Transport, authentication and unknown errors do not trigger fallback. The accepted model appears in version history. Existing translations remain active until a valid replacement is saved. To activate, update the separate Studio (including recovery.py), rebuild the frontend, restart Studio and Reader, then refresh the browser. No database migration is required. Users can retry after recovery. The checks reduce formatting and numeric errors but do not establish semantic correctness.
 
 ## Verification procedure
 
@@ -72,3 +74,50 @@ For the configured machine, start the standalone Studio and Kokoro services, bui
 A fresh configuration check verified dev ID 3 by GET, enabled the translation and audio gates, and confirmed Studio accepted the configured key. After restart, port 8080 served the rebuilt UI and a healthy API. Unauthenticated translation access returned 401. Sign in again after restart. The authenticated browser workflow was tested in the isolated 3B.9 runs.
 
 To disable live translation set READER_DEV_TRANSLATION=false and restart the Reader. Existing translations remain on disk. Do not delete the SQLite database to disable access. Mandarin audio and production enablement remain outside Phase 3B.
+
+## Phase 3D.11 through 3D.13 completion
+
+### Phase 3D.11 numerical validation
+
+Studio normalizes abbreviated monetary amounts in currency context, written years and percentages. The validator rejected the equivalent Chinese amount for a $700m settlement before the change. Local Qwen passed on its first attempt in 0.47 seconds after the change. Incorrect amounts remained rejected. The Reader displays allowlisted validation reasons and retains the previous working version on failure. The 164 backend and 39 Studio tests passed before inference. Studio policy 3D.11 and the local translation endpoint were verified after restart.
+
+### Phase 3D.12 local verification
+
+Before inference, 164 Reader backend tests, 48 Studio tests, 12 frontend unit tests and 22 mocked Firefox scenarios passed. The Reader model switch was tested with mocked responses, including preservation on rejection. The standalone model checks used the four supplied headline and excerpt pairs with a read-only glossary and no Miniflux access. Each model passed structural and numeric validation on its first attempt for each pair. The checks did not save article results or update ratings.
+
+| Case | Qwen seconds | Tencent seconds |
+|---|---:|---:|
+| Game sequel | 0.62 | 0.57 |
+| Christmas clubs | 0.40 | 0.36 |
+| Council details | 0.49 | 0.48 |
+| Settlement | 0.42 | 0.41 |
+
+These are single generation measurements excluding model startup. Tencent incorrectly inferred causation from a time reference in the Christmas excerpt. Validation cannot guarantee semantic accuracy. Qwen preserved the temporal relationship. These measurements exclude the separate live audit below.
+
+### Phase 3D.12 live read-only audit
+
+The dedicated dev account (ID 3) had 105 articles at audit time. The Reader compared the current headline and excerpt fingerprints with active validated translations. It found 102 matching translations, three missing and zero outdated. Qwen filled one directly. Two required reviewed, equivalent English wording for a Roman numeral and a mixed ratio. Both were saved against the original source with normalized-source provenance. Local generation took 403, 595 and 601 ms respectively. These are individual successful calls and exclude earlier failures, review, loading and network overhead.
+
+The final scan found 105 current translations (104 Qwen and one Tencent), zero missing and zero outdated. Miniflux requests were GET-only. Each before/after comparison matched article IDs and individual states, with 104 unread, one read and ten starred. This snapshot measures coverage of headlines and excerpts, not semantic accuracy or future arrivals. The 103 articles recorded at 3D.9 were an earlier snapshot.
+
+### Phase 3D.13 local verification
+
+Studio normalizes selected numbered titles and part-to-whole phrases in the inference prompt. The Reader retains the original source fingerprint. Canonical Roman numerals I through XXXIX are recognized in supported contexts, with single-letter forms restricted to explicit labels such as Chapter. Mixed ratios such as four out of 10 are checked in Chinese denominator-first wording, slash notation and explicit tenths. Reversed ratios and lost upper limits in expressions such as up to 50p fail validation. This is not a general math parser.
+
+The 164 Reader backend tests and 82 Studio tests passed. Isolated Qwen accepted all six regression articles on the first attempt in the final run, including both previously manually normalized examples. No live checks or cache migration were performed. Install news_numbers.py alongside the updated Studio modules. Restart Translation Studio and serve the rebuilt Reader frontend together to activate the new version. Existing translations and recordings remain in place.
+
+The final six-case run used original wording without manual substitutions. The two previously blocked cases measured 0.49 seconds for the numbered title and 0.54 seconds for the ratio in separate warm checks. The ratio result retained both the Chinese tenths expression and the upper limit in pence. These timings exclude startup and are not throughput estimates. The frontend passed 12 unit tests, type checking and its production build. After restart, Studio reported ready with policy 3D.13, Reader health returned HTTP 200 and Firefox showed v3D.13 on the signed-out page. Phase 3D.13 used no Miniflux requests.
+
+### Reproducing the standalone Studio changes
+
+The [cumulative Studio patch](translation-studio-3D.13.patch) targets the separate pre-3D.11 Translation Studio with policy 3B.1. It contains only the changes to eight Python source and test files. It requires the existing Studio installation and its local dependencies. Skip this patch on the already updated PC.
+
+From the pre-upgrade Studio directory, back up the code, stop Studio and check the patch before applying it. Use a clean matching baseline. If the check fails, stop and compare the installed revision.
+
+~~~powershell
+git apply --check ../news-intelligence-reader/docs/translation-studio-3D.13.patch
+git apply ../news-intelligence-reader/docs/translation-studio-3D.13.patch
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q
+~~~
+
+A clean replay against backed-up sources matched all eight installed files after line-ending normalization and passed 82 mocked Studio tests. Use LF line endings for the patch. For rollback, restore the previous paired Reader and Studio sources, rebuild the frontend and restart both services. Keep the data directories in place.

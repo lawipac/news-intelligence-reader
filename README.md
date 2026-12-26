@@ -1,6 +1,6 @@
 # News Intelligence Reader
 
-## Phase 3D completed | Mandarin audio and bilingual playback
+## Phase 3D completed through v3D.13 | Bilingual playback and translation reliability
 
 [Open the local Reader](http://127.0.0.1:8080/), sign in and choose a listening order beside **Play All**. Display language is independent. English remains the initial playback mode. Mandarin defaults to Kokoro `zm_yunyang` at 1.0×. Live Mandarin is enabled locally for verified dev ID 3 only. Fresh installations default off.
 
@@ -12,8 +12,11 @@
 - [x] **3D.8** Completed a 60-minute synthetic Firefox run with 253 finished tracks and no playback or language-order errors. Bilingual transition overhead was at most 105 ms.
 - [x] **3D.9** Verified all four modes on dev using only Miniflux GET requests. All 103 article IDs, read states and stars matched before and after.
 - [x] **3D.10** Enabled the verified dev configuration, rebuilt the UI and restarted the loopback Reader. Health, authentication and served assets passed verification.
+- [x] **3D.11** Recognized abbreviated amounts and equivalent number forms. Added specific validation feedback and bounded retries.
+- [x] **3D.12** Added named-entity handling, separate field recovery and local Tencent fallback. The dev audit reached 105/105 current translations with zero read or star changes. Two cases required manual wording adjustments.
+- [x] **3D.13** Automated numbered titles and mixed ratios. Local Qwen passed all six original examples on the first attempt in the final run. Verified Studio policy and the visible Reader version after restart.
 
-See [setup, rollback, tests and benchmark results](docs/BILINGUAL_PLAYBACK.md). **Prepare** still manages English batches. Scheduled bilingual preparation remains future work.
+See [translation results, benchmarks and Studio upgrade instructions](docs/TRANSLATION_REVIEW.md#phase-3d11-through-3d13-completion) and [setup, rollback, tests and benchmark results](docs/BILINGUAL_PLAYBACK.md). **Prepare** still manages English batches. Scheduled bilingual preparation remains future work.
 
 ## Phase 3C completed | Mandarin Voice Studio
 

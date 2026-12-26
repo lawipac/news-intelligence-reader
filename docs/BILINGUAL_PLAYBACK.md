@@ -1,6 +1,6 @@
 # Phase 3D · Bilingual listening review
 
-Stages 3D.1–3D.8 use synthetic articles exclusively. Phase 3D.9 passed in a temporary read-only dev instance. Phase 3D.10 enabled the local Reader for verified dev ID 3. Phase 3E scheduling remains pending.
+Stages 3D.1–3D.8 use synthetic articles exclusively. Phase 3D.9 passed in a temporary read-only dev instance. Phase 3D.10 enabled the local Reader for verified dev ID 3. Phases [3D.11–3D.13](TRANSLATION_REVIEW.md#phase-3d11-through-3d13-completion) completed translation recovery and validation. Phase 3E scheduling remains pending.
 
 ## Running the sample
 

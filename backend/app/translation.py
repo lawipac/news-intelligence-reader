@@ -143,7 +143,7 @@ class Translations:
 
     async def generate(self, i, j, slot, authorized):
         try:
-            async with asyncio.timeout(30), self.worker.slot(slot):
+            async with asyncio.timeout(60), self.worker.slot(slot):
                 title, excerpt = self.current(i, j.source)
                 if not authorized():
                     raise HTTPException(403)
@@ -154,25 +154,56 @@ class Translations:
                 )
                 if len(key) < 32:
                     raise ValueError
-                response = await self.client.post(
-                    "/v1/translate",
-                    json={
-                        "title": title,
-                        "excerpt": excerpt,
-                        "model": j.model,
-                        "target": "zh-Hans",
-                    },
-                    headers={"Authorization": "Bearer " + key},
+                # Only a recognized Studio validation failure permits one model switch.
+                candidates = (
+                    (PRIMARY, "HY-MT1.5-7B") if j.model == PRIMARY else (j.model,)
                 )
-                if response.status_code == 422:
-                    raise HTTPException(
-                        422,
-                        "Translation failed validation. Retry or choose another model.",
+                for requested in candidates:
+                    response = await self.client.post(
+                        "/v1/translate",
+                        json={
+                            "title": title,
+                            "excerpt": excerpt,
+                            "model": requested,
+                            "target": "zh-Hans",
+                        },
+                        headers={"Authorization": "Bearer " + key},
                     )
+                    if response.status_code != 422:
+                        break
+                    else:
+                        try:
+                            body = response.json()
+                        except ValueError:
+                            body = None
+                        reason = body.get("detail") if isinstance(body, dict) else None
+                        messages = {
+                            "Check numeric values": "A number or amount could not be verified.",
+                            "Check currency": "The currency could not be verified.",
+                            "Check glossary term": "A required glossary term is missing.",
+                            "Incomplete": "The translation is incomplete.",
+                            "Missing Chinese text": "Chinese text is missing.",
+                            "Unexpected formatting": "Unexpected formatting was detected.",
+                            "Unbalanced quotation marks": "Quotation marks are unbalanced.",
+                        }
+                        hint = messages.get(reason) if isinstance(reason, str) else None
+                        if requested == PRIMARY and (
+                            hint or reason == "Invalid output"
+                        ):
+                            if not authorized():
+                                raise HTTPException(403)
+                            self.current(i, j.source)
+                            continue
+                        raise HTTPException(
+                            422,
+                            "Translation failed validation. "
+                            + (hint + " " if hint else "")
+                            + "Retry or choose another model.",
+                        )
                 response.raise_for_status()
                 result = Result.model_validate(response.json())
                 if (
-                    result.model != j.model
+                    result.model != requested
                     or bool(excerpt) != bool(result.excerpt.strip())
                     or not result.title.strip()
                 ):

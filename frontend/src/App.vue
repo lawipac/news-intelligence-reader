@@ -707,7 +707,11 @@ onUnmounted(() => {
     >
       <Menu />
     </button>
-    <Newspaper class="brand" /><strong>News Intelligence Reader</strong>
+    <Newspaper class="brand" />
+    <strong>
+      News Intelligence Reader
+      <small class="reader-version" title="Reader version">v3D.13</small>
+    </strong>
     <AudioPanel
       v-if="signed && audioEnabled"
       ref="audio"

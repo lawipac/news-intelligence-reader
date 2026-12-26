@@ -141,7 +141,7 @@ async function pump() {
       "translation/" + t.id,
       { source, model: t.model, force: t.force, priority: t.priority },
       "POST",
-      AbortSignal.timeout(34000),
+      AbortSignal.timeout(64000),
     );
     if (rows[t.id]?.source === source) {
       rows[t.id] = result;

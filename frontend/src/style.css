@@ -23,6 +23,12 @@ svg {
   width: 27px;
   height: 27px;
 }
+.reader-version {
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
 .badge {
   color: #b4d6ff;
   background: #243548;

@@ -1,0 +1,772 @@
+--- a/studio.py
++++ b/studio.py
+@@ -1,3 +1,4 @@
++from recovery import recover
+ from quality import PRIMARY, DEFAULTS, applicable, issues, narration
+ import hashlib
+ import json, secrets, subprocess, threading, time, sqlite3, re, os
+@@ -103,15 +104,9 @@
+     rows=query('select id,result from runs where i=? and m=? order by id desc limit 1',i,m)
+     return dict(id=rows[0][0],**json.loads(rows[0][1])) if rows else None
+
++
+ def generate(m,pair,terms):
+-    for attempt in range(2):
+-        try:
+-            result=infer(m,pair,terms,strict=bool(attempt))
+-            problems=issues(pair,result,terms)
+-            if problems:raise ValueError(', '.join(problems))
+-            return dict(result,attempts=attempt+1,policy='3A.8')
+-        except ValueError:
+-            if attempt:raise
++    return recover(infer,m,pair,terms)
+
+ def make(i,m=PRIMARY,force=False):
+     if not force and latest(i,m):return
+@@ -247,7 +242,7 @@
+     target:Literal['zh-Hans']='zh-Hans'
+
+ def revisions(terms):
+-    return dict(policy='3B.1',glossary=hashlib.sha256(json.dumps(terms,sort_keys=True).encode()).hexdigest(),
++    return dict(policy='3D.13',glossary=hashlib.sha256(json.dumps(terms,sort_keys=True).encode()).hexdigest(),
+       versions={row.split()[0].split('/')[-1].removesuffix('-Q4_K_M.gguf'):row.split()[1]
+                 for row in Path('models/manifest.txt').read_text().splitlines() if row.strip()})
+
+--- a/quality.py
++++ b/quality.py
+@@ -1,60 +1,226 @@
++from news_numbers import align
+ import re, unicodedata
+ from decimal import Decimal
+ from collections import Counter
+
+ PRIMARY = 1  # Database IDs remain Tencent=0, Qwen=1.
+-DEFAULTS = {'House of Representatives':'众议院','artificial intelligence':'人工智能',
+-    'Sydney':'悉尼','Melbourne':'墨尔本','Brisbane':'布里斯班','Queensland':'昆士兰',
+-    'Tasmania':'塔斯马尼亚','inflation':'通胀','bond yields':'债券收益率','rate cut':'降息'}
++DEFAULTS = {
++    "House of Representatives": "众议院",
++    "artificial intelligence": "人工智能",
++    "Sydney": "悉尼",
++    "Melbourne": "墨尔本",
++    "Brisbane": "布里斯班",
++    "Queensland": "昆士兰",
++    "Tasmania": "塔斯马尼亚",
++    "inflation": "通胀",
++    "bond yields": "债券收益率",
++    "rate cut": "降息",
++}
+ LEAK = re.compile(
+-    r'~~~|\x60{3}|<\s*/?\s*(?:think|thinking|reasoning|assistant|system|analysis)\b|'
+-    r'<\|[^>]+\|>|^\s*(?:system|assistant|reasoning|analysis|思考过程|推理过程|翻译说明|以下是翻译|译文)\s*[:：]|'
+-    r'["“](?:title|excerpt)["”]\s*[:：]|^\s*#{1,6}\s',re.I|re.M)
+-NUMBER = re.compile(r'(\d+(?:,\d{3})*(?:\.\d+)?)\s*(billion|million|thousand|亿|万|千|%|per cent)?',re.I)
+-SCALE={'billion':10**9,'million':10**6,'thousand':1000,'亿':10**8,'万':10000,'千':1000}
++    r"~~~|\x60{3}|<\s*/?\s*(?:think|thinking|reasoning|assistant|system|analysis)\b|"
++    r"<\|[^>]+\|>|^\s*(?:system|assistant|reasoning|analysis|思考过程|推理过程|翻译说明|以下是翻译|译文)\s*[:：]|"
++    r'["“](?:title|excerpt)["”]\s*[:：]|^\s*#{1,6}\s',
++    re.I | re.M,
++)
++NUMBER = re.compile(
++    r"(\d+(?:,\d{3})*(?:\.\d+)?)\s*(trillion|billion|million|thousand|万亿|亿|万|千|%|per cent)?",
++    re.I,
++)
++SCALE = {
++    "trillion": 10**12,
++    "万亿": 10**12,
++    "billion": 10**9,
++    "million": 10**6,
++    "thousand": 1000,
++    "亿": 10**8,
++    "万": 10000,
++    "千": 1000,
++}
++
++SUFFIX = {
++    "k": "thousand",
++    "m": "million",
++    "b": "billion",
++    "bn": "billion",
++    "tn": "trillion",
++}
++WORDS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
++MONEY = re.compile(
++    r"((?:[$£€]|\b(?:USD|AUD|GBP|EUR)\s*)\s*\d[\d,]*(?:\.\d+)?)(bn|tn|[kmb])(?![a-z])",
++    re.I,
++)
++YEARS = re.compile(r"\b(" + "|".join(WORDS) + r")(?=[ -]years?\b)", re.I)
++
++
++def normalize_source(text):
++    text = MONEY.sub(lambda m: m[1] + " " + SUFFIX[m[2].lower()], text)
++
++    def years(m):
++        # Do not turn the tail of a compound number into a smaller value.
++        if re.search(
++            r"\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -]$",
++            text[: m.start()],
++            re.I,
++        ):
++            return m[0]
++        return str(WORDS.index(m[1].lower()))
++
++    text = YEARS.sub(years, text)
++    return re.sub(r"\b(?:a|one) dozen\b", "12", text, flags=re.I)
++
++
++def chinese_integer(value):
++    digits = "零一二三四五六七八九"
++    if "十" in value:
++        a, b = value.split("十")
++        return str((digits.index(a) if a else 1) * 10 + (digits.index(b) if b else 0))
++    return str(digits.index(value))
++
++
++def normalize_target(text):
++    text = re.sub(
++        r"百分之([一二三四五六七八九]?十[一二三四五六七八九]?|[零一二三四五六七八九])(?![十百千万亿点])",
++        lambda m: "百分之" + chinese_integer(m[1]),
++        text,
++    )
++    text = re.sub(r"百分之(\d+(?:\.\d+)?)", r"\1%", text)
++    return re.sub(
++        r"(?<![零一二三四五六七八九十百千万亿])(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[零一二三四五六七八九])(?=年|个|名|位|件|家|只|人|辆|艘|$)",
++        lambda m: chinese_integer(m[0]),
++        text,
++    )
++
+
+ def numbers(text):
+-    return Counter((Decimal(v.replace(',',''))*SCALE.get(u,1),u in ('%','per cent'))
+-        for v,u in NUMBER.findall(unicodedata.normalize('NFKC',text).lower()))
+-
+-MONTHS='January February March April May June July August September October November December'.split()
+-ZH_MONTHS='一 二 三 四 五 六 七 八 九 十 十一 十二'.split()
+-
+-def normalize_dates(text,english):
++    return Counter(
++        (Decimal(v.replace(",", "")) * SCALE.get(u, 1), u in ("%", "per cent"))
++        for v, u in NUMBER.findall(unicodedata.normalize("NFKC", text).lower())
++    )
++
++
++MONTHS = "January February March April May June July August September October November December".split()
++ZH_MONTHS = "一 二 三 四 五 六 七 八 九 十 十一 十二".split()
++
++
++def normalize_dates(text, english):
+     if english:
+         # Avoid treating modal "may" as a calendar month.
+-        return re.sub(r'\b('+'|'.join(MONTHS)+r')\b',lambda m:' '+str(MONTHS.index(m[0])+1)+'月 ',text)
+-    return re.sub(r'(十一|十二|[一二三四五六七八九十])月',lambda m:str(ZH_MONTHS.index(m[1])+1)+'月',text)
+-
+-def numeric_match(source,text):
+-    left=normalize_dates(source,True)
+-    right=normalize_dates(text,False)
+-    if numbers(left)==numbers(right):return True
+-    return numbers(source)==numbers(text) and left==source
+-
+-
+-def applicable(pair,terms):
+-    return {k:v for k,v in terms.items() if re.search(r'(?<![a-zA-Z])'+re.escape(k)+r'(?![a-zA-Z])',' '.join(pair),re.I)}
+-
+-def issues(pair,result,terms):
+-    errors=[]
+-    for source,key in zip(pair,('title','excerpt')):
+-        text=result[key]
+-        if not re.search('[一-鿿]',text):errors.append('Missing Chinese text')
+-        if LEAK.search(text) or any(ord(c)<32 for c in text) or any(text.count(c)>source.count(c) for c in '{}[]\x60'):
+-            errors.append('Unexpected formatting or reasoning')
+-        if any(text.count(a)!=text.count(b) for a,b in [('「','」'),('“','”')]):
+-            errors.append('Unbalanced quotation marks')
+-        if not numeric_match(source,text):errors.append('Check numeric values')
+-        for marker,pattern in [('A$',r'澳元|澳币|澳大利亚元|A\$'),('US$',r'美元|美金|US\$'),('£',r'英镑|£')]:
+-            if marker in source and not re.search(pattern,text):errors.append('Check currency')
+-    output=result['title']+' '+result['excerpt']
+-    for k,v in applicable(pair,terms).items():
+-        if v.casefold() not in output.casefold():errors.append('Check glossary term '+k)
++        return re.sub(
++            r"\b(" + "|".join(MONTHS) + r")\b",
++            lambda m: " " + str(MONTHS.index(m[0]) + 1) + "月 ",
++            text,
++        )
++    return re.sub(
++        r"(十一|十二|[一二三四五六七八九十])月",
++        lambda m: str(ZH_MONTHS.index(m[1]) + 1) + "月",
++        text,
++    )
++
++
++# Consume only matching named entities, never unrelated quantities in the field.
++ENTITIES = [
++    (r"COVID[- ]?19", r"新型冠状病毒病|新冠肺炎|新冠"),
++    (r"G7", r"七国集团"),
++    (r"G20", r"二十国集团"),
++    (r"Formula\s*1", r"一级方程式|F1"),
++    (r"World War II", r"第二次世界大战|二战"),
++]
++
++
++def align_entities(source, text):
++    for name, alias in ENTITIES:
++        pattern = rf"(?<![a-zA-Z0-9])(?:{name})(?![a-zA-Z0-9])"
++        count = len(re.findall(pattern, source, re.I))
++        if not count:
++            continue
++        # Prefer the original identifier if both it and its translation appear.
++        text, explicit = re.subn(pattern, " ", text, count=count, flags=re.I)
++        text, translated = (
++            re.subn(alias, " ", text, count=count - explicit, flags=re.I)
++            if count > explicit
++            else (text, 0)
++        )
++        if explicit + translated != count:
++            return None
++        source = re.sub(pattern, " ", source, flags=re.I)
++    return source, text
++
++
++def numeric_match(source, text):
++    aligned = align_entities(source, text)
++    if aligned is None:
++        return False
++    aligned = align(*aligned)
++    if aligned is None:
++        return False
++    source, text = aligned
++    if re.search(r"\b007\b", source) and len(
++        re.findall(r"(?<!\d)007(?!\d)", text)
++    ) != len(re.findall(r"\b007\b", source)):
++        return False
++    source = normalize_source(source)
++    text = normalize_source(text)
++    left = normalize_dates(source, True)
++    right = normalize_dates(text, False)
++    if numbers(left) == numbers(right) and "百分之" not in text:
++        return True
++    return numbers(left) == numbers(normalize_target(right)) or (
++        left == source and numbers(source) == numbers(normalize_target(text))
++    )
++
++
++def applicable(pair, terms):
++    return {
++        k: v
++        for k, v in terms.items()
++        if re.search(
++            r"(?<![a-zA-Z])" + re.escape(k) + r"(?![a-zA-Z])", " ".join(pair), re.I
++        )
++    }
++
++
++def issues(pair, result, terms):
++    errors = []
++    for source, key in zip(pair, ("title", "excerpt")):
++        text = result[key]
++        if not re.search("[一-鿿]", text):
++            errors.append("Missing Chinese text")
++        if (
++            LEAK.search(text)
++            or any(ord(c) < 32 for c in text)
++            or any(text.count(c) > source.count(c) for c in "{}[]\x60")
++        ):
++            errors.append("Unexpected formatting or reasoning")
++        if any(text.count(a) != text.count(b) for a, b in [("「", "」"), ("“", "”")]):
++            errors.append("Unbalanced quotation marks")
++        if re.search(r"\bgame sequel\b", source, re.I) and "游戏" not in text:
++            errors.append("Check glossary term game sequel")
++        if re.search(r"\bup to \d+p\b", source, re.I) and not re.search(
++            r"最多|多达|高达|至多|最高|上限|不超过", text
++        ):
++            errors.append("Check numeric values")
++        if not numeric_match(source, text):
++            errors.append("Check numeric values")
++        if re.search(r"(?<![A-Za-z])\$\s*\d", source) and not re.search(
++            r"美元|美金|\$|澳元|加元|港元|新元|纽元|新西兰元|新加坡元|台币", text
++        ):
++            errors.append("Check currency")
++        for marker, pattern in [
++            ("A$", r"澳元|澳币|澳大利亚元|A\$"),
++            ("US$", r"美元|美金|US\$"),
++            ("£", r"英镑|£"),
++        ]:
++            if marker in source and not re.search(pattern, text):
++                errors.append("Check currency")
++    output = result["title"] + " " + result["excerpt"]
++    for k, v in applicable(pair, terms).items():
++        if v.casefold() not in output.casefold():
++            errors.append("Check glossary term " + k)
+     return list(dict.fromkeys(errors))
+
+-def narration(pair,result):
+-    errors=issues(pair,result,result.get('terms',{}))
+-    if errors:raise ValueError(', '.join(errors))
+-    return result['title'],result['excerpt']
+-
++
++def narration(pair, result):
++    errors = issues(pair, result, result.get("terms", {}))
++    if errors:
++        raise ValueError(", ".join(errors))
++    return result["title"], result["excerpt"]
+--- a/test_studio.py
++++ b/test_studio.py
+@@ -6,7 +6,7 @@
+ def client(monkeypatch,tmp_path):
+     monkeypatch.setattr(s,'db',str(tmp_path/'test.db'))
+     monkeypatch.setattr(s,'load',lambda m:None)
+-    monkeypatch.setattr(s,'infer',lambda m,p,t,strict:dict(title='测试'+normalize_dates(p[0],True),excerpt='正文'+normalize_dates(p[1],True)+''.join(s.applicable(p,t).values())))
++    monkeypatch.setattr(s,'infer',lambda m,p,t,strict:dict(title='测试'+normalize_dates(p[0],True),excerpt='正文'+normalize_dates(p[1],True).replace('1 out of 5','五分之一')+''.join(s.applicable(p,t).values())))
+     with TestClient(s.app,base_url='http://127.0.0.1:8881',headers={'origin':'http://127.0.0.1:8881','x-studio':'local'}) as c:yield c
+
+ def test_cache(client,monkeypatch):
+--- /dev/null
++++ b/recovery.py
+@@ -0,0 +1,80 @@
++"""Bounded translation recovery. No changes to the stored glossary."""
++
++import re
++
++from news_numbers import normalize
++from quality import issues, normalize_source
++
++
++def hints(pair, terms):
++    context = " ".join(pair)
++    guidance = {}
++    if re.search(r"\bpints?\b", context, re.IGNORECASE):
++        guidance.update(
++            {
++                "up to": "最多",
++                "pints": "品脱",
++                "pint": "品脱",
++                "short measures": "分量不足",
++                "council": "地方议会",
++            }
++        )
++    if re.search(r"\bgame sequel\b", context, re.IGNORECASE):
++        guidance.update(
++            {"James Bond": "詹姆斯·邦德", "game sequel": "游戏续作", "game": "游戏"}
++        )
++    if re.search(r"\bcouncil\b", context, re.IGNORECASE) and re.search(
++        r"\bbank(?:ing)? details\b", context, re.IGNORECASE
++    ):
++        guidance.update(
++            {
++                "Council": "市议会",
++                "bank details": "银行账户信息",
++                "banking details": "银行账户信息",
++            }
++        )
++    for amount in re.findall(r"\bup to (\d+)p\b", context, re.IGNORECASE):
++        guidance["up to " + amount + "p"] = "最多" + amount + "便士"
++    return {
++        **{
++            k: v
++            for k, v in guidance.items()
++            if k.casefold() not in {x.casefold() for x in terms}
++        },
++        **terms,
++    }
++
++
++def recover(infer, m, pair, terms):
++    guidance = hints(pair, terms)
++    original = pair
++    pair = [normalize(field) for field in original]
++    try:
++        result = infer(m, pair, guidance, strict=False)
++        failures = issues(original, result, terms)
++    except ValueError as exc:
++        failures = [str(exc)]
++    attempts = 1
++    if failures:
++        if "Missing Chinese text" in failures:
++            # Translate each field separately, retaining the appropriate length bound.
++            first = infer(m, [pair[0], pair[0]], guidance, strict=True)
++            attempts += 1
++            if pair[0] == pair[1]:
++                second = first["title"]
++            else:
++                second = infer(m, ["News", pair[1]], guidance, strict=True)["excerpt"]
++                attempts += 1
++            result = {"title": first["title"], "excerpt": second}
++        else:
++            retry = (
++                [normalize_source(field) for field in pair]
++                if "Check numeric values" in failures
++                else pair
++            )
++            result = infer(m, retry, guidance, strict=True)
++            attempts += 1
++        problems = issues(original, result, terms)
++        if problems:
++            raise ValueError(", ".join(problems))
++    return dict(result, attempts=attempts, policy="3D.13")
+--- /dev/null
++++ b/news_numbers.py
+@@ -0,0 +1,142 @@
++"""Context-limited ordinal and part/whole normalization for news translation."""
++
++import re
++import unicodedata
++from collections import Counter
++
++ROMAN = {
++    tens + ones: 10 * i + j
++    for i, tens in enumerate(("", "X", "XX", "XXX"))
++    for j, ones in enumerate(
++        ("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX")
++    )
++    if i or j
++}
++# A standalone I, V or X can be a pronoun, initial, abbreviation or brand.
++ORDINAL = re.compile(
++    r"\b(?P<label>(?i:chapter|part|episode|volume|section|phase|book|act|super bowl)|(?:[A-Z][a-z]+ ){1,4}[A-Z][a-z]+)\s+(?P<number>[IVX]+)\b"
++)
++SMALL = [
++    "zero",
++    "one",
++    "two",
++    "three",
++    "four",
++    "five",
++    "six",
++    "seven",
++    "eight",
++    "nine",
++    "ten",
++    "eleven",
++    "twelve",
++    "thirteen",
++    "fourteen",
++    "fifteen",
++    "sixteen",
++    "seventeen",
++    "eighteen",
++    "nineteen",
++]
++EN = {word: str(i) for i, word in enumerate(SMALL)}
++for i, tens in enumerate(
++    ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"], 2
++):
++    EN[tens] = str(i * 10)
++    for j in range(1, 10):
++        EN[tens + " " + SMALL[j]] = str(i * 10 + j)
++UNIT = (
++    r"(?:\d+|" + "|".join(sorted(EN, key=len, reverse=True)).replace(" ", "[ -]") + ")"
++)
++RATIO = re.compile(
++    rf"(?<![\w.])({UNIT})[ -]+(out[ -]+of|in)[ -]+({UNIT})\b", re.IGNORECASE
++)
++ZH = {str(i): str(i) for i in range(100)}
++for i in range(1, 100):
++    digits = "零一二三四五六七八九"
++    ZH[
++        (digits[i // 10] if i >= 20 else "")
++        + ("十" if i >= 10 else "")
++        + (digits[i % 10] if i % 10 else "")
++    ] = str(i)
++ZH.update({"零": "0", "两": "2", "百": "100", "一百": "100"})
++NUM = r"(?:\d+|[零一二两三四五六七八九十百]+)"
++PARTS = re.compile(rf"(?<![\d.])({NUM})\s*/\s*({NUM})(?!\d)")
++WHOLE = re.compile(
++    rf"(?<![\d.零一二两三四五六七八九十百])({NUM})(?:分之|[^\d零一二两三四五六七八九十百，。]{{0,10}}?(?:中|里|当中|之中)(?:就)?(?:有|约有|近|约|几乎有|将近|接近|大约|超过|不到|至少|不足|多达|仅){{0,3}})({NUM})"
++)
++
++
++def normalize(text):
++    def ordinal(m):
++        label, token = m.groups()
++        if token not in ROMAN or label.endswith("World War"):
++            return m[0]
++        if len(token) == 1 and " " in label and label.lower() != "super bowl":
++            return m[0]
++        return label + " " + str(ROMAN[token])
++
++    def ratio(m):
++        a, link, b = (x.lower().replace("-", " ") for x in m.groups())
++        if link == "in" and (a.isdigit() or b in ("one", "1")):
++            return m[0]
++        a, b = EN.get(a, a), EN.get(b, b)
++        if len(a) > 3 or len(b) > 3 or not 0 < int(a) <= int(b):
++            return m[0]
++        return a + " out of " + b
++
++    return RATIO.sub(ratio, ORDINAL.sub(ordinal, text))
++
++
++def align(source, target):
++    normalized = normalize(source)
++    if normalized == source and not re.search(r"\d+ out of \d+", source):
++        return source, target
++    target = unicodedata.normalize("NFKC", target)
++    if ORDINAL.search(source):
++        for m in ORDINAL.finditer(source):
++            token = m["number"]
++            if normalize(m[0]) != m[0]:
++                target = re.sub(
++                    r"第([一二三四五六七八九十]+)(?=[章节部卷期集])",
++                    lambda v: "第" + ZH.get(v[1], v[1]),
++                    target,
++                )
++                target = re.sub(
++                    rf"(?<![A-Za-z0-9]){token}(?![A-Za-z0-9])",
++                    str(ROMAN[token]),
++                    target,
++                    count=1,
++                )
++    ratios = Counter(re.findall(r"\b(\d+) out of (\d+)\b", normalized))
++    if not ratios:
++        return normalized, target
++
++    def consume(m, reverse=False):
++        a, b = m.groups()
++        if reverse:
++            a, b = b, a
++        key = (ZH.get(a, a), ZH.get(b, b))
++        if ratios[key] <= 0:
++            return m[0]
++        ratios[key] -= 1
++        return " " + key[0] + " / " + key[1] + " "
++
++    # Chinese 成 denotes tenths. Do not consume compound rates such as 四成五.
++    def tenths(m):
++        key = (ZH.get(m[1], m[1]), "10")
++        if ratios[key] <= 0:
++            return m[0]
++        ratios[key] -= 1
++        return " " + key[0] + " / 10 "
++
++    target = re.sub(
++        r"(?<![\d.零一二两三四五六七八九十百])([1-9一二两三四五六七八九])成(?![\d零一二两三四五六七八九十半])",
++        tenths,
++        target,
++    )
++    target = PARTS.sub(consume, target)
++    target = WHOLE.sub(lambda m: consume(m, True), target)
++    if any(ratios.values()):
++        return None
++    return normalized, target
+--- /dev/null
++++ b/test_news_numbers.py
+@@ -0,0 +1,101 @@
++import pytest
++
++from news_numbers import normalize
++from quality import numeric_match
++from recovery import recover
++
++
++@pytest.mark.parametrize(
++    "source,expected",
++    [
++        ("Episode IV", "Episode 4"),
++        ("Part IX", "Part 9"),
++        ("Volume XII", "Volume 12"),
++        ("Golden Harbor VI", "Golden Harbor 6"),
++        ("World War II", "World War II"),
++        ("I met X", "I met X"),
++        ("IV fluids", "IV fluids"),
++        ("Chapter IIII", "Chapter IIII"),
++        ("four out of 10", "4 out of 10"),
++        ("4 out of ten", "4 out of 10"),
++        ("one in 5", "1 out of 5"),
++        ("twenty-one out of 50", "21 out of 50"),
++        ("four in 2025", "four in 2025"),
++        ("four out of 0", "four out of 0"),
++        ("1 in 2026", "1 in 2026"),
++        ("two out of 10 and 1 out of four", "2 out of 10 and 1 out of 4"),
++    ],
++)
++def test_normalize(source, expected):
++    assert normalize(source) == expected
++    assert normalize(expected) == expected
++
++
++@pytest.mark.parametrize(
++    "target",
++    ["每10人中有4人", "每十人中有四人", "十分之四", "约4/10", "10个样本中几乎有4个"],
++)
++def test_ratio(target):
++    assert numeric_match("four out of 10", target)
++
++
++@pytest.mark.parametrize(
++    "target",
++    [
++        "每4人中有10人",
++        "每10人中有5人",
++        "10/4",
++        "4/100",
++        "四分之十",
++        "有4人，10元",
++        "4/10和5",
++        "40%",
++    ],
++)
++def test_reject(target):
++    assert not numeric_match("four out of 10", target)
++
++
++def test_ordinal():
++    assert numeric_match("Chapter VI", "第6章")
++    assert numeric_match("Chapter VI", "第六章")
++    assert numeric_match("Chapter VI", "第VI章")
++    assert not numeric_match("Chapter VI", "第7章")
++    assert numeric_match("World War II", "二战")
++    assert not numeric_match("one out of 10 paid $700m", "每10人中有1人支付700万美元")
++    assert numeric_match("one out of 10 paid $700m", "每10人中有1人支付7亿美元")
++
++
++def test_generate():
++    pair = ["Chapter VI", "four out of 10"]
++
++    def infer(m, p, t, strict):
++        assert p == ["Chapter 6", "4 out of 10"]
++        return {"title": "第6章", "excerpt": "每10人中有4人"}
++
++    assert recover(infer, 1, pair, {})["attempts"] == 1
++    assert pair == ["Chapter VI", "four out of 10"]
++
++
++def test_tenths():
++    assert numeric_match("almost four out of 10", "近四成")
++    assert numeric_match("almost four out of 10", "近4成")
++    assert not numeric_match("four out of 10", "五成")
++    assert not numeric_match("four out of 10", "四成五")
++    assert not numeric_match("four out of 12", "四成")
++    assert not numeric_match("four out of 10 paid 70p", "四成支付了7便士")
++
++
++def test_context():
++    from recovery import hints
++
++    assert hints(["pints", "up to 50p"], {})["up to"] == "最多"
++    assert "pints" not in hints(["appointments", "News"], {})
++
++
++def test_upper_limit():
++    from quality import issues
++
++    source = ["News", "up to 50p"]
++    assert issues(source, {"title": "新闻", "excerpt": "50便士"}, {})
++    assert not issues(source, {"title": "新闻", "excerpt": "最多50便士"}, {})
+--- /dev/null
++++ b/test_numbers.py
+@@ -0,0 +1,67 @@
++import pytest
++import studio
++from quality import numeric_match, normalize_source
++
++
++@pytest.mark.parametrize(
++    "source,target",
++    [
++        ("$700m", "7亿美元"),
++        ("$1.5bn", "15亿美元"),
++        ("£250k", "25万英镑"),
++        ("A$2.4b", "24亿澳元"),
++        ("3 trillion", "3万亿"),
++        ("nine-year", "九年"),
++        ("nine years", "9年"),
++        ("a dozen", "十二"),
++        ("a dozen", "12"),
++        ("25 per cent", "百分之25"),
++        ("25 per cent", "百分之二十五"),
++        ("700m race", "700米比赛"),
++    ],
++)
++def test_equivalent(source, target):
++    assert numeric_match(source, target)
++
++
++@pytest.mark.parametrize(
++    "source,target",
++    [
++        ("$700m", "700万美元"),
++        ("$700m", "70亿美元"),
++        ("nine years", "19年"),
++        ("nine years", "十九年"),
++        ("700m race", "7亿米"),
++        ("25 per cent", "25"),
++    ],
++)
++def test_wrong(source, target):
++    assert not numeric_match(source, target)
++
++
++@pytest.mark.parametrize("success", [True, False])
++def test_retry(monkeypatch, success):
++    calls = []
++
++    def infer(m, p, t, strict):
++        calls.append((p, strict))
++        return dict(
++            title="7亿美元" if strict and success else "70亿美元", excerpt="9年"
++        )
++
++    monkeypatch.setattr(studio, "infer", infer)
++    source = ["$700m", "nine-year"]
++    if success:
++        assert studio.generate(1, source, {})["attempts"] == 2
++    else:
++        with pytest.raises(ValueError, match="Check numeric values"):
++            studio.generate(1, source, {})
++    assert calls == [(source, False), (["$700 million", "9-year"], True)]
++    assert normalize_source("700m race") == "700m race"
++
++
++def test_currency():
++    assert "Check currency" in studio.issues(
++        ["$700m", "News"], dict(title="7亿英镑", excerpt="新闻"), {}
++    )
++    assert normalize_source("twenty-nine years") == "twenty-nine years"
+--- /dev/null
++++ b/test_recovery.py
+@@ -0,0 +1,45 @@
++import pytest
++from quality import numeric_match, issues
++from recovery import recover
++
++
++@pytest.mark.parametrize(
++    "src,zh",
++    [
++        ("Covid-19", "新冠疫情"),
++        ("COVID-19", "新型冠状病毒病"),
++        ("G20", "二十国集团"),
++        ("G7", "七国集团"),
++        ("Formula 1", "一级方程式"),
++        ("World War II", "二战"),
++        ("007", "007"),
++    ],
++)
++def test_names(src, zh):
++    assert numeric_match(src + " costs $700m", zh + "花费7亿美元")
++    assert not numeric_match(src + " costs $700m", zh + "花费700万美元")
++    assert not numeric_match(src + " costs $700m", zh + "花费7亿美元19人")
++
++
++def test_identifiers():
++    assert not numeric_match("007", "7")
++    assert not numeric_match("G20", "七国集团")
++    assert not numeric_match("COVID-19", "COVID-18")
++    assert not numeric_match("G7 met 7", "七国集团")
++    assert issues(["game sequel", "News"], dict(title="电影续集", excerpt="新闻"), {})
++
++
++def test_split():
++    calls = []
++
++    def infer(m, p, t, strict):
++        calls.append(p)
++        if not strict:
++            raise ValueError("Missing Chinese text")
++        return dict(title="标题", excerpt="正文")
++
++    result = recover(infer, 1, ["Title", "Body"], {})
++    assert calls == [["Title", "Body"], ["Title", "Title"], ["News", "Body"]]
++    assert result["title"] == "标题" and result["excerpt"] == "正文"
++    with pytest.raises(ValueError):
++        recover(infer, 0, ["Title", "Body 15"], {})

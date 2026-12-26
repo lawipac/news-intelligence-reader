@@ -91,6 +91,42 @@ def test_routes(enabled, client, monkeypatch):
         )
         == 1
     )
+    for reason in ("Check numeric values", "private upstream text", ["invalid"]):
+        rejected = []
+
+        def reject(req, reason=reason, rejected=rejected):
+            rejected.append(req)
+            return httpx.Response(422, json={"detail": reason})
+
+        monkeypatch.setattr(
+            main.app.state.translation.client, "_transport", httpx.MockTransport(reject)
+        )
+        failure = client.post(path, json=dict(j, force=True))
+        assert len(rejected) == (2 if reason == "Check numeric values" else 1)
+        assert failure.status_code == 422
+        assert ("number or amount" in failure.text) == (
+            reason == "Check numeric values"
+        )
+        assert "private upstream" not in failure.text
+        assert client.get(path).json()["active"] == old
+    attempts = []
+
+    def fallback(req):
+        import json
+
+        model = json.loads(req.content)["model"]
+        attempts.append(model)
+        if model == t.PRIMARY:
+            return httpx.Response(422, json={"detail": "Missing Chinese text"})
+        return response(model)
+
+    monkeypatch.setattr(
+        main.app.state.translation.client, "_transport", httpx.MockTransport(fallback)
+    )
+    accepted = client.post(path, json=dict(j, force=True)).json()
+    assert attempts == [t.PRIMARY, "HY-MT1.5-7B"]
+    assert accepted["active"]["model"] == "HY-MT1.5-7B"
+    assert old["id"] in [v["id"] for v in accepted["versions"]]
     assert client.delete("/api/translation?confirmation=clear").is_success
     assert not client.get(path).json()["versions"]
 
