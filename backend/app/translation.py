@@ -76,6 +76,9 @@ class Translations:
         self.client = httpx.AsyncClient(
             base_url="http://127.0.0.1:8881",
             trust_env=False,
+            # Windows Proactor can raise WSAECONNRESET when an idle Studio
+            # socket is reused after the server's keep-alive timeout.
+            limits=httpx.Limits(max_keepalive_connections=0 if os.name == "nt" else 20),
             transport=transport,
             timeout=30,
         )

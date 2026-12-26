@@ -23,6 +23,18 @@ svg {
   width: 27px;
   height: 27px;
 }
+article:has(.prep-hint) {
+  position: relative;
+}
+.prep-hint {
+  position: absolute;
+  bottom: 2px;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #9cbbd5;
+  letter-spacing: normal;
+  font-weight: 400;
+}
 .reader-version {
   color: var(--blue);
   font-size: 12px;

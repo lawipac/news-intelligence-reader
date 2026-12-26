@@ -227,6 +227,24 @@ class Cache:
         ).fetchone()
         return {"count": count, "bytes": size, "limit": self.p.gb * 10**9}
 
+    def queued(self):
+        row = self.db.execute(
+            "SELECT value FROM listening WHERE id=1 AND saved>?",
+            (time.time() - 7 * 86400,),
+        ).fetchone()
+        if not row:
+            return set()
+        data = json.loads(row[0])
+        return (
+            {
+                v["id"]
+                for v in data.get("rows", [])
+                if v.get("state") == "waiting" or v["id"] == data.get("current")
+            }
+            if not data.get("complete")
+            else set()
+        )
+
     def prune(self, clear=False, reserve=0, protect=None, language=None):
         size = self.stats()["bytes"] + reserve
         limit = self.p.gb * 10**9
@@ -241,6 +259,7 @@ class Cache:
         target = int(limit * 0.85) if size >= limit * 0.95 else limit
         now = time.monotonic()
         self.leases = {k: v for k, v in self.leases.items() if v > now}
+        queued = self.queued()
         pressure = clear or size > target or free < 5_000_000_000
         sql = (
             "SELECT * FROM clips ORDER BY active,used"
@@ -251,7 +270,8 @@ class Cache:
             if language and not row["signature"].startswith(language + ":"):
                 continue
             if (
-                row["id"] in self.leases
+                row["article"] in queued
+                or row["id"] in self.leases
                 or row["signature"] == protect
                 or row["signature"] in self.protected
             ):

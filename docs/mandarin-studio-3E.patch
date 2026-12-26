@@ -1,0 +1,112 @@
+--- /dev/null
++++ b/mixed.py
+@@ -0,0 +1,39 @@
++"""Audition B. Only English letter runs reach Misaki, never article markup."""
++import re
++from functools import lru_cache
++
++PHRASE = re.compile(r"[A-Za-z]+(?: [A-Za-z]+)*")
++WORDS = {
++    **{w: " ".join(w) for w in ("MRI", "GPS", "USB", "BBC", "VIP", "PDF")},
++    "ChatGPT": "Chat G P T", "OpenAI": "Open AI", "WiFi": "Why Fie",
++    "NASA": "Nasa",
++}
++
++
++@lru_cache(maxsize=1)
++def english():
++    import spacy
++    if not spacy.util.is_package("en_core_web_sm"):
++        raise RuntimeError("Install en_core_web_sm locally before mixed narration")
++    from misaki.en import G2P
++    return G2P(british=True)
++
++
++def mixed(text, convert=None):
++    def replace(match):
++        words = match.group().split()
++        phrase = " ".join(WORDS.get(w, w) for w in words)
++        g = convert or english()
++        result = g(phrase)[0]
++        if not result or "❓" in result:
++            parts = []
++            for word in words:
++                value = g(WORDS.get(word, word))[0]
++                if not value or "❓" in value:
++                    value = g(" ".join(word.upper()))[0]
++                parts.append(value if value and "❓" not in value else word)
++            result = " ".join(parts)
++        return " " + result + " "
++
++    return PHRASE.sub(replace, text).strip()
++
+--- a/kokoro.txt
++++ b/kokoro.txt
+@@ -1,5 +1,6 @@
+ kokoro==0.9.4
+ misaki[zh]==0.9.4
++en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+ transformers==4.53.3
+ setuptools<81
+ soundfile
+--- a/reader_api.py
++++ b/reader_api.py
+@@ -57,7 +57,7 @@
+     def revision():
+         return {
+             "revision": hashlib.sha256(
+-                json.dumps(["zh-v1", lexicon()], sort_keys=True).encode()
++                json.dumps(["zh-v3-english-phones", lexicon()], sort_keys=True).encode()
+             ).hexdigest()
+         }
+ 
+@@ -65,6 +65,8 @@
+     def synthesize(q: Speech):
+         try:
+             text = " ".join(q.input.split())
++            if q.provider == "ko":
++                text = re.sub(r"(?<![A-Za-z0-9])iPhone 17(?![0-9.])", "iPhone seventeen", text)
+             if q.normalize:
+                 text = normalize(text, lexicon())
+             if len(text) > 1400:
+--- a/worker.py
++++ b/worker.py
+@@ -22,6 +22,7 @@
+     if free < {"17": 4900, "06": 3100, "ko": 1100}[m] * 2**20:
+         raise MemoryError("GPU busy")
+ if m == "ko":
++    from mixed import mixed
+     from kokoro import KModel, KPipeline
+ 
+     model = (
+@@ -64,7 +65,7 @@
+                 [
+                     x.audio.cpu().numpy()
+                     for x in pipe(
+-                        text, speed=speed, voice=root + "voices/" + voice + ".pt"
++                        mixed(text), speed=speed, voice=root + "voices/" + voice + ".pt"
+                     )
+                 ]
+             )
+--- a/test_studio.py
++++ b/test_studio.py
+@@ -25,6 +25,19 @@
+ @pytest.fixture(autouse=True)
+ def isolated(monkeypatch):
+     monkeypatch.setattr(st.engine, "invoke", fake)
++
++
++def test_mixed_english():
++    from mixed import mixed
++
++    def fake(s):
++        return ({"AI": "ˈAˌI", "Boxing Day": "BOX", "M R I Software": "MRI",
++                 "X Z": "letters"}.get(s, "❓"), None)
++
++    assert mixed("测试AI工具。", fake) == "测试 ˈAˌI 工具。"
++    assert mixed("Boxing Day期间MRI Software增长。", fake) == "BOX 期间 MRI 增长。"
++    assert mixed("测试XZ。", fake) == "测试 letters 。"
++    assert mixed("人工智能。", fake) == "人工智能。"
+ 
+ 
+ def test_guard():

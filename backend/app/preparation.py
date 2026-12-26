@@ -10,7 +10,9 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .asset_work import ASSETS, SCHEMA, AssetWork, Mode
 from .audio_cache import signature
+from .scheduling import Schedule, Scheduling
 
 
 class Selection(BaseModel, extra="forbid"):
@@ -18,14 +20,11 @@ class Selection(BaseModel, extra="forbid"):
     force: bool = False
     confirmed: int = 0
 
-
-class Schedule(BaseModel, extra="forbid"):
-    enabled: bool = False
-    view: Literal["unread", "starred", "union"] = "unread"
-    category: int | None = Field(None, gt=0)
-    minutes: int = Field(15, ge=15, le=1440)
-    cycle: int = Field(50, ge=1, le=50)
-    daily: int = Field(500, ge=1, le=500)
+    mode: Mode = "english"
+    replacement: (
+        Literal["english", "translation", "mandarin", "both", "bilingual"] | None
+    ) = None
+    grouping: Literal[1, 5, 10] = 5
 
 
 def profile(p):
@@ -34,7 +33,7 @@ def profile(p):
     )
 
 
-class Preparation:
+class Preparation(AssetWork, Scheduling):
     def __init__(self, audio):
         self.a = audio
         self.db = db = audio.cache.db
@@ -72,6 +71,18 @@ class Preparation:
                     "ready" if published else "failed",
                     None if published else "Interrupted. Check before retrying.",
                 )
+        db.executescript(SCHEMA)
+        with db:
+            db.execute(
+                "UPDATE stages SET state='waiting' WHERE state='working' AND batch IN (SELECT id FROM batches WHERE force=0)"
+            )
+            db.execute(
+                "UPDATE stages SET state='failed',error='Interrupted replacement. Check before retrying.' WHERE state='working'"
+            )
+            db.execute(
+                "UPDATE work SET state='failed',error='Interrupted replacement' WHERE EXISTS(SELECT 1 FROM stages s WHERE s.batch=work.batch AND s.article=work.article AND s.error='Interrupted replacement. Check before retrying.') AND state='waiting'"
+            )
+        self.recover_schedule = True
         self.finish_published()
         row = db.execute("SELECT * FROM schedule").fetchone()
         self.plan = Schedule.model_validate_json(row["value"]) if row else Schedule()
@@ -89,17 +100,26 @@ class Preparation:
                 )
             """)
 
-    def bind(self, source, authorized, *, read=None):
+    def bind(
+        self, source, authorized, *, read=None, translations=None, unattended=None
+    ):
+        self.translations = translations
+        self.unattended = unattended
+        if translations and not self.db.execute("SELECT 1 FROM schedule").fetchone():
+            self.plan = Schedule(mode="bilingual", persistent=bool(unattended))
+        if unattended and self.plan.enabled and self.plan.persistent:
+            self.owner = self.service_key
+            self.due = max(self.due, time.time() + 30)
         self.read = read
         self.source = source
         self.authorized = authorized
         self.timer = asyncio.create_task(self.tick())
 
     async def fetch(self, key, action):
-        if not self.authorized(key):
+        if not self.permitted(key):
             raise HTTPException(403, "Session ended")
         result = await self.read(action) if self.read else await action()
-        if not self.authorized(key):
+        if not self.permitted(key):
             raise HTTPException(403, "Session ended")
         return result
 
@@ -146,12 +166,26 @@ class Preparation:
         ):
             raise HTTPException(409, "Pause a batch first")
 
+    def enqueue_schedule(self, ids, key, plan):
+        self.create(Selection(ids=ids, mode=plan.mode, grouping=plan.grouping), key, 4)
+
     def create(self, selection, key, priority=3):
         ids = list(dict.fromkeys(selection.ids))
         if selection.force and selection.confirmed != len(ids):
             raise HTTPException(422, "Confirm replacement count")
         if any(i not in self.a.items for i in ids):
             raise HTTPException(409, "Reload articles first")
+        if selection.mode != "english" and not self.translations:
+            raise HTTPException(403, "Bilingual preparation unavailable")
+        replacement = selection.replacement or selection.mode
+        if selection.force and (
+            priority == 4
+            or (
+                replacement != selection.mode
+                and not (selection.mode == "mandarin" and replacement == "both")
+            )
+        ):
+            raise HTTPException(422, "Invalid replacement")
         self.capacity()
         b = uuid4().hex
         with self.db:
@@ -163,6 +197,20 @@ class Preparation:
                 "INSERT INTO work(batch,article,state) VALUES(?,?,'waiting')",
                 [(b, i) for i in ids],
             )
+            if self.translations:
+                self.db.execute(
+                    "INSERT INTO plans VALUES(?,?,?,?)",
+                    (
+                        b,
+                        selection.mode,
+                        replacement if selection.force else None,
+                        selection.grouping,
+                    ),
+                )
+                self.db.executemany(
+                    "INSERT INTO stages(batch,article,asset) VALUES(?,?,?)",
+                    [(b, i, k) for i in ids for k in ASSETS[selection.mode]],
+                )
         self.launch(b, key)
         return b
 
@@ -186,6 +234,10 @@ class Preparation:
         with self.db:
             if action == "retry":
                 self.db.execute(
+                    "UPDATE stages SET state='waiting',error=NULL WHERE batch=? AND state='failed'",
+                    (b,),
+                )
+                self.db.execute(
                     "UPDATE work SET state='waiting',error=NULL WHERE batch=? AND state='failed'",
                     (b,),
                 )
@@ -202,7 +254,7 @@ class Preparation:
     def allowed(self, b, key):
         if self.get(b)["state"] != "running":
             return False
-        if self.authorized(key):
+        if self.permitted(key):
             return True
         self.change(b, "paused", "Session ended")
         return False
@@ -243,6 +295,12 @@ class Preparation:
     async def run(self, b, key):
         try:
             batch = self.get(b)
+            plan = self.db.execute("SELECT * FROM plans WHERE batch=?", (b,)).fetchone()
+            if plan:
+                if not self.translations:
+                    raise HTTPException(403, "Bilingual preparation unavailable")
+                await self.run_assets(b, key, plan)
+                return
             if not batch["force"] and self.allowed(b, key):
                 await self.reuse(b, key)
             while self.allowed(b, key):
@@ -334,74 +392,36 @@ class Preparation:
                 if "synthesis" in metrics and row["state"] == "running"
                 else None
             )
+            data.update(self.progress(row["id"]))
+            if data.get("assets"):
+                estimates = [
+                    (x["total"] - x["completed"] - x["failed"])
+                    * metrics.get(x["asset"] + " generation", {}).get("median", 0)
+                    for x in data["assets"]
+                ]
+                data["eta"] = (
+                    round(sum(estimates) / 1000)
+                    if sum(estimates) > 0 and row["state"] == "running"
+                    else None
+                )
             batches.append(data)
         return {
             "batches": batches,
+            "bilingual": bool(self.translations),
+            "persistent": bool(self.unattended),
+            "cycles": [
+                dict(r)
+                for r in self.db.execute(
+                    "SELECT * FROM cycles ORDER BY started DESC LIMIT 10"
+                )
+            ],
+            "storage": self.storage(),
             "metrics": metrics,
             "cache": self.a.cache.stats(),
             "schedule": self.plan,
-            "armed": bool(self.owner and self.authorized(self.owner)),
+            "armed": bool(self.owner and self.permitted(self.owner)),
             "due": self.due,
         }
-
-    def schedule(self, plan, key, now):
-        self.plan = plan
-        self.owner = key if plan.enabled else None
-        self.due = now + plan.minutes * 60
-        with self.db:
-            self.db.execute(
-                "INSERT OR REPLACE INTO schedule VALUES(1,?,?)",
-                (plan.model_dump_json(), self.due),
-            )
-
-    async def cycle(self, now):
-        plan = self.plan
-        key = self.owner
-        if not key or not self.authorized(key) or now < self.due:
-            return
-        self.schedule(plan, key, now)
-        used = self.db.execute(
-            "SELECT count(*) FROM work JOIN batches ON id=batch WHERE priority=4 AND created>=?",
-            (now - now % 86400,),
-        ).fetchone()[0]
-        limit = min(plan.cycle, plan.daily - used)
-        if limit <= 0:
-            return
-        if self.read:
-            await self.fetch(key, self.source.identify)
-        ids = {}
-        for view in ["unread", "starred"] if plan.view == "union" else [plan.view]:
-            for offset in range(0, 500, 100):
-                if not self.authorized(key) or plan is not self.plan:
-                    return
-                page = await self.fetch(
-                    key,
-                    lambda view=view, offset=offset: self.source.entries(
-                        view, plan.category, 100, offset
-                    ),
-                )
-                self.a.remember(page.items)
-                for item in page.items:
-                    if not await self.a.valid(
-                        self.a.cache.lookup(signature(item.id, self.a.cache.p.headline))
-                    ):
-                        ids[item.id] = None
-                    if len(ids) >= limit:
-                        break
-                if len(ids) >= limit or offset + 100 >= page.total:
-                    break
-            if len(ids) >= limit:
-                break
-        if ids and self.authorized(key) and plan is self.plan:
-            self.create(Selection(ids=list(ids)), key, 4)
-
-    async def tick(self):
-        while True:
-            await asyncio.sleep(10)
-            try:
-                await self.cycle(time.time())
-            except (HTTPException, ValueError, KeyError, OSError):
-                continue
 
 
 def preparation_routes(current):
@@ -425,6 +445,19 @@ def preparation_routes(current):
     async def schedule(request: Request, data: Schedule):
         service().schedule(data, request.cookies["reader"], time.time())
         return data
+
+    @router.post("/readiness")
+    async def readiness(data: Selection):
+        return await service().readiness(data.ids)
+
+    @router.get("/{batch}/details")
+    async def details(batch: str):
+        return service().details(batch)
+
+    @router.post("/run")
+    async def run():
+        await service().cycle(time.time(), manual=True)
+        return {"ok": True}
 
     @router.post("/{batch}/{action}")
     async def control(

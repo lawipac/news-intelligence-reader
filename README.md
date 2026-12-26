@@ -1,5 +1,23 @@
 # News Intelligence Reader
 
+## Phase 3E completed · v3E.13
+
+[Open the dev Reader](http://127.0.0.1:8080/) and choose **Prepare** beside Play All. Overview, Batches and Schedule share one bilingual preparation coordinator. Only the verified dev account has the live capability. Unattended scheduling requires explicit opt-in.
+
+### Phase 3E achievements and review checklist
+
+- [x] **3E.1–3E.2** Added English, translation and Mandarin readiness and additive SQLite tables for per-asset work.
+- [x] **3E.3–3E.4** Added durable progress, restart reconciliation, persistent opt-in, category and age filters, hours, limits and recent check history.
+- [x] **3E.5–3E.6** Added selective replacement, retry of failed stages, the preparation dashboard and focused-article indicators.
+- [x] **3E.7–3E.8** Verified the shared dispatcher, storage protection, mocked failure handling, authorization and responsive UI.
+- [x] **3E.9** Benchmarked local synthesis, translation, cache readiness and cached playback using synthetic articles.
+- [x] **3E.10** Verified 24 scheduled cycles, 24 translations and 48 recordings in 7,200.86 seconds with a midpoint application restart.
+- [x] **3E.11** Accepted Option B after comparing three approaches across 30 mixed-language samples.
+- [x] **3E.12** Verified five live dev articles, 15 cache hits, bilingual playback and recovery with zero state changes across 109 entries.
+- [x] **3E.13** Activated v3E.13 on port 8080 for dev ID 3. All 143 existing recordings passed checksum comparison.
+
+See the [sample launcher, manual checklist and performance results](docs/BILINGUAL_PREPARATION.md).
+
 ## Phase 3D completed through v3D.13 | Bilingual playback and translation reliability
 
 [Open the local Reader](http://127.0.0.1:8080/), sign in and choose a listening order beside **Play All**. Display language is independent. English remains the initial playback mode. Mandarin defaults to Kokoro `zm_yunyang` at 1.0×. Live Mandarin is enabled locally for verified dev ID 3 only. Fresh installations default off.
@@ -16,7 +34,7 @@
 - [x] **3D.12** Added named-entity handling, separate field recovery and local Tencent fallback. The dev audit reached 105/105 current translations with zero read or star changes. Two cases required manual wording adjustments.
 - [x] **3D.13** Automated numbered titles and mixed ratios. Local Qwen passed all six original examples on the first attempt in the final run. Verified Studio policy and the visible Reader version after restart.
 
-See [translation results, benchmarks and Studio upgrade instructions](docs/TRANSLATION_REVIEW.md#phase-3d11-through-3d13-completion) and [setup, rollback, tests and benchmark results](docs/BILINGUAL_PLAYBACK.md). **Prepare** still manages English batches. Scheduled bilingual preparation remains future work.
+See [translation results, benchmarks and Studio upgrade instructions](docs/TRANSLATION_REVIEW.md#phase-3d11-through-3d13-completion) and [setup, rollback, tests and benchmark results](docs/BILINGUAL_PLAYBACK.md). In the 3D build, **Prepare** manages English batches. See the separate 3E review above for bilingual preparation.
 
 ## Phase 3C completed | Mandarin Voice Studio
 

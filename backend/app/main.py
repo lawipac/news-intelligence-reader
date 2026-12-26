@@ -191,6 +191,51 @@ def session_info():
 writes = deque()
 
 
+def dev_preparation_configured():
+    return dev_audio_configured() and all(
+        config.flag("READER_" + flag, "false")
+        for flag in (
+            "DEV_PREPARATION",
+            "TTS_ENABLED",
+            "TRANSLATION_ENABLED",
+            "DEV_TRANSLATION",
+            "MANDARIN_ENABLED",
+            "DEV_MANDARIN",
+        )
+    )
+
+
+def bind_development(app):
+    # No upstream calls at bind time. A persisted opt-in requires a fresh
+    # version and identity check at each due time, before any discovery.
+    a = audio.Audio(dev=True)
+    app.state.audio = a
+    app.state.audio_source = source
+    enabled = dev_preparation_configured()
+    if enabled:
+        app.state.translation = translation.Translations(True, a.worker)
+    a.preparation.bind(
+        source,
+        lambda key: (
+            source is app.state.audio_source
+            and key in verified
+            and sessions.get(key, 0) > clock()
+            and audio_allowed()
+        ),
+        read=upstream,
+        translations=app.state.translation if enabled else None,
+        unattended=(
+            lambda: (
+                source is app.state.audio_source
+                and dev_preparation_configured()
+                and source.account_id in (None, 3)
+            )
+        )
+        if enabled
+        else None,
+    )
+
+
 @asynccontextmanager
 async def lifespan(app):
     app.state.translation_source = source
@@ -199,10 +244,26 @@ async def lifespan(app):
     app.state.audio = (
         audio.Audio() if type(source) is mf.SampleReader and audio_allowed() else None
     )
+    if dev_preparation_configured():
+        bind_development(app)
     if app.state.audio and type(source) is mf.SampleReader:
+        if mandarin_enabled():
+            app.state.translation = translation.Translations(
+                False, app.state.audio.worker
+            )
         app.state.audio.preparation.bind(
             source,
-            lambda key: (
+            translations=app.state.translation,
+            unattended=(
+                lambda: (
+                    type(source) is mf.SampleReader
+                    and source is app.state.audio_source
+                    and mandarin_enabled()
+                )
+            )
+            if mandarin_enabled()
+            else None,
+            authorized=lambda key: (
                 source is app.state.audio_source
                 and sessions.get(key, 0) > clock()
                 and audio_allowed()
@@ -211,10 +272,10 @@ async def lifespan(app):
     try:
         yield
     finally:
-        if app.state.translation:
-            await app.state.translation.close()
         if app.state.audio:
             await app.state.audio.close()
+        if app.state.translation:
+            await app.state.translation.close()
         if writer:
             await writer.drain()
         if source.preview:
@@ -240,7 +301,7 @@ async def guard(request: Request, call_next):
         "127.0.0.1:8082",
         "127.0.0.1:8083",
         *(
-            ("127.0.0.1:8086",)
+            ("127.0.0.1:8086", "127.0.0.1:8087", "127.0.0.1:8088")
             if type(source) is mf.SampleReader and mandarin_enabled()
             else ()
         ),
@@ -342,6 +403,16 @@ def session(key=Depends(owner)):  # noqa: B008
 
 
 def invalidate(reason):
+    a = getattr(app.state, "audio", None)
+    if (
+        a
+        and a.preparation.unattended
+        and a.preparation.plan.enabled
+        and isinstance(source, DevelopmentReader)
+    ):
+        a.preparation.schedule(
+            a.preparation.plan.model_copy(update={"enabled": False}), None, time.time()
+        )
     with lock:
         sessions.clear()
         verified.clear()
@@ -363,19 +434,7 @@ async def connection(request: Request):
     owner(request)
     if audio_allowed():
         if app.state.audio is None:
-            app.state.audio = audio.Audio(dev=True)
-            app.state.audio_source = source
-            app.state.audio.preparation.bind(
-                source,
-                lambda session_key: (
-                    source is app.state.audio_source
-                    and session_key in verified
-                    and sessions.get(session_key, 0) > clock()
-                    and dev_audio_configured()
-                    and audio_allowed()
-                ),
-                read=upstream,
-            )
+            bind_development(app)
         current_audio()
         info = {**info, **audio.capabilities()}
     if translation_enabled():
@@ -589,7 +648,10 @@ app.mount(
     StaticFiles(
         directory=root
         / (
-            ".tools/dist3d"
+            ".tools/dist3e"
+            if type(source) is mf.SampleReader
+            and os.getenv("READER_SAMPLE_3E") == "true"
+            else ".tools/dist3d"
             if (
                 type(source) is mf.SampleReader
                 and mandarin_enabled()

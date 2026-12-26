@@ -1,5 +1,7 @@
 # Phase 2E · Background preparation
 
+For the newer synthetic dashboard and optional persistent scheduling, see [Phase 3E](BILINGUAL_PREPARATION.md). The session-only behavior below describes the earlier English preparation system.
+
 ## Enabled for samples and verified dev ID 3
 
 Live preparation uses the existing audio gate. The configured HTTPS origin, username dev, expected ID 3, verified upstream identity, active Reader session and both READER_TTS_ENABLED and READER_DEV_AUDIO must match. The Reader supports read-only and authorized interactive dev sessions. Preparation itself uses only upstream GET requests. Restart the local Reader after upgrading the backend and refresh the browser together to avoid an API version mismatch. To disable live audio, set READER_DEV_AUDIO=false and restart the Reader.

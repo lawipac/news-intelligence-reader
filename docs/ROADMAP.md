@@ -39,7 +39,12 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3D.11 | Numerical validation and error reporting | Complete. Local settlement example passed. |
 | 3D.12 | Contextual recovery and local fallback | Complete. Dev coverage reached 105/105 with unchanged read and starred states. |
 | 3D.13 | Roman numerals and mixed ratios | Complete. Six local cases passed. [Verification and benchmarks](TRANSLATION_REVIEW.md#phase-3d11-through-3d13-completion). |
-| 3E | Scheduled bilingual preparation and batch management | Awaiting review and separate approval. |
+| 3E.1–3E.8 | Scheduled bilingual preparation, batch recovery, dashboard and regression tests | Implemented and tested offline. [Architecture and review checklist](BILINGUAL_PREPARATION.md). |
+| 3E.9 | Synthetic verification with the three local Studios | Passed. [Benchmarks](BILINGUAL_PREPARATION.md#verification-and-measurements). |
+| 3E.10 | Two-hour unattended test | Passed after 7,200.86 seconds. All 24 articles prepared. |
+| 3E.11 | Interface and workflow review | Complete. Owner selected English phoneme injection for Mandarin Kokoro. |
+| 3E.12 | Live read-only verification | Complete. [GET-only dev verification](BILINGUAL_PREPARATION.md#live-verification-and-activation) passed. All 109 article states unchanged. |
+| 3E.13 | Dev enablement and closure | Complete. v3E.13 active for dev ID 3. All 143 recordings preserved. |
 | 4: intelligence | Read-only adapter to existing AI Worker output, relevance filters and summary view | Confirm whether worker is still active, API/export contract and data ownership; no worker changes without separate approval. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |
 | 6: personal radio | PWA, background listening, offline audio, personalised daily broadcast | Confirm privacy, storage and platform limits; opt-in scheduling/cost; no public feed without explicit approval. |

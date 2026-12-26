@@ -53,6 +53,9 @@ class Audio:
         self.http = httpx.AsyncClient(
             base_url=url,
             trust_env=False,
+            # Windows Proactor can raise WSAECONNRESET when an idle Studio
+            # socket is reused after the server's keep-alive timeout.
+            limits=httpx.Limits(max_keepalive_connections=0 if os.name == "nt" else 20),
             transport=transport,
             timeout=httpx.Timeout(self.timeout, connect=5),
         )
@@ -161,7 +164,7 @@ class Audio:
                         raise ValueError
                     uid = c.publish(article, key, q, identity, rev, data)
                     job["recorded"] = {k: q[k] for k in ("provider", "voice", "speed")}
-                    c.pin(uid)
+                    c.pin(uid, job["priority"] <= 2)
                     job.update(state="ready", clip=uid, hit=False)
                     return
                 async with asyncio.timeout(self.timeout):
@@ -197,8 +200,12 @@ class Audio:
                 exc, (httpx.ConnectError, httpx.ConnectTimeout, ConnectionError)
             ):
                 job["retryable"] = True
-                if self.backoff <= time.monotonic():
+                if not key.startswith("zh:") and self.backoff <= time.monotonic():
                     self.backoff = time.monotonic() + 30
+            if isinstance(exc, OSError) and not isinstance(
+                exc, (TimeoutError, ConnectionError)
+            ):
+                job["storage_error"] = True
             job.update(
                 state="failed",
                 unavailable=isinstance(

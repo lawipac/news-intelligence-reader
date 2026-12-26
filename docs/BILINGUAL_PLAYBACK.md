@@ -1,6 +1,6 @@
 # Phase 3D · Bilingual listening review
 
-Stages 3D.1–3D.8 use synthetic articles exclusively. Phase 3D.9 passed in a temporary read-only dev instance. Phase 3D.10 enabled the local Reader for verified dev ID 3. Phases [3D.11–3D.13](TRANSLATION_REVIEW.md#phase-3d11-through-3d13-completion) completed translation recovery and validation. Phase 3E scheduling remains pending.
+Stages 3D.1–3D.8 use synthetic articles exclusively. Phase 3D.9 passed in a temporary read-only dev instance. Phase 3D.10 enabled the local Reader for verified dev ID 3. Phases [3D.11–3D.13](TRANSLATION_REVIEW.md#phase-3d11-through-3d13-completion) completed translation recovery and validation. See [the Phase 3E synthetic review](BILINGUAL_PREPARATION.md) for scheduling.
 
 ## Running the sample
 
@@ -28,7 +28,7 @@ Open [the sample Reader](http://127.0.0.1:8082/) with the existing Reader passwo
 - [ ] Reload during Mandarin playback. Resume explicitly and verify the language and position. A changed recording starts at zero. Switch order during playback to hear the current track finish without repeating a completed language.
 - [ ] Compare continuing after a missing language with **Require both languages**. Three consecutive failures for the same language block playback. Check the queue warning and retry. Listening does not change read or starred status.
 
-**Prepare** still manages English batches. Bilingual playback automatically requests missing translations, the second language and upcoming articles. Scheduled bilingual preparation and a bilingual batch dashboard remain future work.
+**Prepare** still manages English batches. Bilingual playback automatically requests missing translations, the second language and upcoming articles. The separate [3E review build](BILINGUAL_PREPARATION.md) adds scheduled bilingual preparation and a batch dashboard.
 
 ## Implementation and rollback
 

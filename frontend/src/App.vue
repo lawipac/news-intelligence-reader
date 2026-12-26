@@ -180,6 +180,37 @@ const offset = computed(
   () => entries.value.filter((item) => matches(item, view.value.id)).length,
 );
 const selected = ref<number>();
+const preparationRevision = ref(0);
+function syncPrepared() {
+  if (!signed.value || !mandarin.value) return;
+  preparationRevision.value++;
+  const ids = entries.value.map((i) => i.id);
+  for (let i = 0; i < ids.length; i += 100)
+    void tr.value?.refresh(ids.slice(i, i + 100)).catch(() => {});
+}
+const prepared = ref<{ id: number; en: boolean; text: boolean; zh: boolean }>();
+watchEffect((stop) => {
+  void preparationRevision.value;
+  const id = selected.value;
+  prepared.value = undefined;
+  if (!id || !mandarin.value || !signed.value) return;
+  let active = true;
+  const timer = window.setTimeout(async () => {
+    try {
+      const [row] = await api<NonNullable<typeof prepared.value>[]>(
+        "preparation/readiness",
+        { ids: [id] },
+      );
+      if (active) prepared.value = row;
+    } catch {
+      /* The dashboard reports preparation errors. */
+    }
+  }, 220);
+  stop(() => {
+    active = false;
+    clearTimeout(timer);
+  });
+});
 const hasMore = ref(false);
 watchEffect(() => {
   document.title = signed.value
@@ -710,11 +741,12 @@ onUnmounted(() => {
     <Newspaper class="brand" />
     <strong>
       News Intelligence Reader
-      <small class="reader-version" title="Reader version">v3D.13</small>
+      <small class="reader-version" title="Reader version">v3E.13</small>
     </strong>
     <AudioPanel
       v-if="signed && audioEnabled"
       ref="audio"
+      @prepared="syncPrepared"
       :sample="!live"
       :mandarin="mandarin"
       :translated-audio="(id: number) => tr?.refresh([id]).catch(() => {})"
@@ -1012,7 +1044,7 @@ onUnmounted(() => {
           ><button
             :disabled="blocked"
             @click="audio.manager()"
-            :title="mandarin ? 'Prepare English audio' : ''"
+            :title="mandarin ? 'Prepare bilingual articles' : ''"
           >
             Prepare
           </button>
@@ -1160,6 +1192,15 @@ onUnmounted(() => {
           role="alert"
           >{{ tr.errors[item.id] }}</small
         >
+        <small
+          v-if="prepared?.id === item.id"
+          class="prep-hint"
+          title="Current recordings and translation · ✓ ready · – missing"
+        >
+          English {{ prepared.en ? "✓" : "–" }} · Translation
+          {{ prepared.text ? "✓" : "–" }} · Mandarin
+          {{ prepared.zh ? "✓" : "–" }}
+        </small>
       </article>
       <button
         v-if="hasMore && !error"

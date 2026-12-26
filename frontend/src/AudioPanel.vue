@@ -17,6 +17,7 @@ import {
 import { useAudioPlayer, clock } from "./useAudioPlayer";
 import type { Inputs } from "./useNarration";
 const props = defineProps<Inputs & { sample: boolean }>();
+const emit = defineEmits<{ prepared: [] }>();
 const managerRef = ref<InstanceType<typeof PreparationManager>>();
 const {
   q,
@@ -277,7 +278,10 @@ defineExpose({
       :items="items"
       :category="category"
       :selected="selected"
-      @update="n.refresh"
+      @update="
+        n.refresh();
+        emit('prepared');
+      "
     />
     <dialog
       @close="audition?.pause()"

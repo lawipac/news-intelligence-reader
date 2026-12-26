@@ -43,6 +43,9 @@ class Provider:
         self.http = httpx.AsyncClient(
             base_url="http://127.0.0.1:8882",
             trust_env=False,
+            # Windows Proactor can raise WSAECONNRESET when an idle Studio
+            # socket is reused after the server's keep-alive timeout.
+            limits=httpx.Limits(max_keepalive_connections=0 if os.name == "nt" else 20),
             timeout=httpx.Timeout(380, connect=3),
         )
 
@@ -81,6 +84,15 @@ def signature(i, status, headline):
     return f"zh:{i}:{v['id']}:{int(headline)}:" + digest(
         [status["source"], v["title"], v["excerpt"]]
     )
+
+
+def briefing(i, state, p):
+    v = state["active"]
+    key = signature(i, state, p.headline)
+    text = v["title"].strip()
+    if not p.headline and v["excerpt"]:
+        text += ("" if text.endswith(("。", "？", "！", "…")) else "。") + v["excerpt"]
+    return key, payload(p, text), not v["excerpt"]
 
 
 def routes(current, translator, authorize, enabled):
@@ -153,14 +165,7 @@ def routes(current, translator, authorize, enabled):
             state = await t.submit(
                 i, Job(source=state["source"]), auth, admission=priority
             )
-        v = state["active"]
-        p = a.cache.p
-        key = signature(i, state, p.headline)
-        text = v["title"].strip()
-        if not p.headline and v["excerpt"]:
-            text += ("" if text.endswith(("。", "？", "！", "…")) else "。") + v[
-                "excerpt"
-            ]
+        key, q, fallback = briefing(i, state, a.cache.p)
         force = action == "regenerate"
         row = a.cache.lookup(key)
         if not force and await a.valid(row):
@@ -172,8 +177,6 @@ def routes(current, translator, authorize, enabled):
                 "clip": row["id"],
                 "recorded": json.loads(row["settings"]),
             }
-        return a.enqueue(
-            a.items[i], force, priority, key, payload(p, text), not v["excerpt"], auth
-        )
+        return a.enqueue(a.items[i], force, priority, key, q, fallback, auth)
 
     return api
