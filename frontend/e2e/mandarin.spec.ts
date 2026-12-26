@@ -45,6 +45,26 @@ test("language gap pauses, mode changes finish the playing track and strict mode
   await expect(mode).toBeVisible();
   if (await page.getByText("Discard", { exact: true }).isVisible())
     await page.getByText("Discard", { exact: true }).click();
+  await page.getByTitle("Simplified Chinese", { exact: true }).click();
+  await expect(mode).toHaveValue("zh");
+  await page.getByTitle("English", { exact: true }).click();
+  await expect(mode).toHaveValue("en");
+  await page.keyboard.press("b");
+  await expect(mode).toHaveValue("en-zh");
+  for (const [value, title] of [
+    ["zh", "Simplified Chinese"],
+    ["en-zh", "Bilingual"],
+    ["en", "English"],
+    ["zh-en", "Bilingual"],
+  ]) {
+    await mode.selectOption(value);
+    await expect(page.getByTitle(title, { exact: true })).toHaveAttribute(
+      "aria-pressed", "true",
+    );
+    await expect(mode).toHaveValue(value);
+  }
+  await page.getByTitle("Bilingual", { exact: true }).click();
+  await expect(mode).toHaveValue("en-zh");
   await mode.selectOption("zh-en");
   const label = page.locator(".language-tag");
   const article = page.locator("article").first();
@@ -56,6 +76,7 @@ test("language gap pauses, mode changes finish the playing track and strict mode
   await article.locator(".voice-action").click();
   await expect(article).toHaveAttribute("data-playing", "playing");
   await expect(label).toHaveText("中文");
+  await expect(mode).toHaveValue("zh-en");
   await end();
   await expect(article).toHaveAttribute("data-playing", "between");
   await article.locator("h2 button").focus();
@@ -66,7 +87,9 @@ test("language gap pauses, mode changes finish the playing track and strict mode
   await page.keyboard.press("Space");
   await expect(article).toHaveAttribute("data-playing", "playing");
   await expect(label).toHaveText("EN");
-  await mode.selectOption("en");
+  await page.getByTitle("English", { exact: true }).click();
+  await expect(mode).toHaveValue("en");
+  await expect(article).toHaveAttribute("data-playing", "playing");
   await end();
   await expect(
     page.getByRole("button", { name: "Replay", exact: true }),

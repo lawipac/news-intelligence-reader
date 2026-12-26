@@ -741,7 +741,7 @@ onUnmounted(() => {
     <Newspaper class="brand" />
     <strong>
       News Intelligence Reader
-      <small class="reader-version" title="Reader version">v3E.13</small>
+      <small class="reader-version" title="Reader version">v3E.15</small>
     </strong>
     <AudioPanel
       v-if="signed && audioEnabled"
@@ -1088,6 +1088,8 @@ onUnmounted(() => {
       <TranslationPanel
         v-if="translated"
         ref="tr"
+        :listening-mode="mandarin ? audio?.q.mode : undefined"
+        @display-selection="(mode) => { if (mandarin && audio) audio.q.mode = mode; }"
         :items="entries"
         :api="api"
         :live="live"

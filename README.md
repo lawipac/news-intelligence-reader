@@ -1,6 +1,6 @@
 # News Intelligence Reader
 
-## Phase 3E completed · v3E.13
+## Phase 3E completed · v3E.15
 
 [Open the dev Reader](http://127.0.0.1:8080/) and choose **Prepare** beside Play All. Overview, Batches and Schedule share one bilingual preparation coordinator. Only the verified dev account has the live capability. Unattended scheduling requires explicit opt-in.
 
@@ -15,12 +15,14 @@
 - [x] **3E.11** Accepted Option B after comparing three approaches across 30 mixed-language samples.
 - [x] **3E.12** Verified five live dev articles, 15 cache hits, bilingual playback and recovery with zero state changes across 109 entries.
 - [x] **3E.13** Activated v3E.13 on port 8080 for dev ID 3. All 143 existing recordings passed checksum comparison.
+- [x] **3E.14** Linked the display buttons and B shortcut to playback. EN selects English, 中文 selects Mandarin and 双语 selects English → Mandarin.
+- [x] **3E.15** Linked playback back to the display. Either bilingual order selects 双语 and preserves the chosen listening order.
 
 See the [sample launcher, manual checklist and performance results](docs/BILINGUAL_PREPARATION.md).
 
 ## Phase 3D completed through v3D.13 | Bilingual playback and translation reliability
 
-[Open the local Reader](http://127.0.0.1:8080/), sign in and choose a listening order beside **Play All**. Display language is independent. English remains the initial playback mode. Mandarin defaults to Kokoro `zm_yunyang` at 1.0×. Live Mandarin is enabled locally for verified dev ID 3 only. Fresh installations default off.
+[Open the local Reader](http://127.0.0.1:8080/), sign in and choose a listening order beside **Play All**. Since v3E.15, the display and listening controls update each other. English remains the initial playback mode. Mandarin defaults to Kokoro `zm_yunyang` at 1.0×. Live Mandarin is enabled locally for verified dev ID 3 only. Fresh installations default off.
 
 ### Phase 3D achievements and checklist
 

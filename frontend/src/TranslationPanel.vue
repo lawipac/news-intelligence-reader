@@ -29,6 +29,7 @@ type Task = {
   model: string;
 };
 const props = defineProps<{
+  listeningMode?: string;
   items: Entry[];
   selected?: number;
   playing?: number;
@@ -46,6 +47,10 @@ const props = defineProps<{
 const primary = "Qwen3-8B",
   models = [primary, "HY-MT1.5-7B"];
 const modes = ["EN", "双语", "中文"];
+const listeningModes = ["en", "en-zh", "zh"] as const;
+const emit = defineEmits<{
+  displaySelection: [mode: (typeof listeningModes)[number]];
+}>();
 const storage = "reader.translation." + (props.live ? "dev3" : "sample");
 const mode = ref(Number(localStorage.getItem(storage)) || 0);
 const policy = ref(localStorage.getItem(storage + ".auto") || "visible");
@@ -240,12 +245,21 @@ onUnmounted(() => {
   disposed = true;
   observer.disconnect();
 });
-async function change(n: number) {
+watch(
+  () => props.listeningMode,
+  (value) => {
+    if (!value) return;
+    const display = value === "en" ? 0 : value === "zh" ? 2 : 1;
+    if (mode.value !== display) void change(display, false);
+  },
+);
+async function change(n: number, fromDisplay = true) {
   const anchor = [...document.querySelectorAll("article[data-track]")].find(
     (x) => x.getBoundingClientRect().bottom > 80,
   );
   const top = anchor?.getBoundingClientRect().top;
   mode.value = n;
+  if (fromDisplay) emit("displaySelection", listeningModes[n]);
   localStorage.setItem(storage, String(n));
   for (const id in overrides) delete overrides[id];
   auto();

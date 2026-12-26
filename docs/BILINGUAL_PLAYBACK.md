@@ -1,6 +1,14 @@
 # Phase 3D · Bilingual listening review
 
-Stages 3D.1–3D.8 use synthetic articles exclusively. Phase 3D.9 passed in a temporary read-only dev instance. Phase 3D.10 enabled the local Reader for verified dev ID 3. Phases [3D.11–3D.13](TRANSLATION_REVIEW.md#phase-3d11-through-3d13-completion) completed translation recovery and validation. See [the Phase 3E synthetic review](BILINGUAL_PREPARATION.md) for scheduling.
+Stages 3D.1–3D.8 use synthetic articles exclusively. Phase 3D.9 passed in a temporary read-only dev instance. Phase 3D.10 enabled the local Reader for verified dev ID 3. Phases [3D.11–3D.13](TRANSLATION_REVIEW.md#phase-3d11-through-3d13-completion) completed translation recovery and validation. See [Phase 3E bilingual preparation](BILINGUAL_PREPARATION.md) for scheduling.
+
+## Language controls
+
+The following checks passed in the mocked Firefox bilingual suite. They apply to the global controls when Mandarin audio is available.
+
+- [x] **v3E.14** Choose 中文 or EN and check the corresponding listening mode. Press B from EN to select 双语 and English → Mandarin.
+- [x] **v3E.15** Change the listening selector beside **Play All**. English selects EN and Mandarin selects 中文. Both bilingual orders select 双语 without reversing the requested order.
+- [x] Select Mandarin → English, then click 双语 again to return to English → Mandarin. Changing the display during playback lets the current track finish.
 
 ## Running the sample
 
@@ -19,7 +27,7 @@ Open [the sample Reader](http://127.0.0.1:8082/) with the existing Reader passwo
 
 ## Listening checklist
 
-- [ ] Choose a display language independently of the listening selector beside **Play All**. English remains the default. Try 中文, English → 中文 and 中文 → English.
+- [ ] Check the [language controls](#language-controls) on the current build.
 - [ ] In **Audio settings**, try 0.9× English playback and 1× Mandarin. Listen for a natural transition after the headline and excerpt. The additional language and article pauses default to 800 and 1,200 ms. Playback controls apply immediately. Save provider and synthesis preferences explicitly.
 - [ ] In **Mandarin**, preview Kokoro zm_yunyang. Qwen remains experimental, requires synthesis speed 1 and may be slower than playback. Cached tracks retain the voice used to create them.
 - [ ] Try a single article, then **Play All**. Verify the current language accent, article visibility and manual scrolling. Each queue position represents one article. If reading mode hides the spoken text, use the player language badge.
