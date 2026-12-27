@@ -10,6 +10,14 @@ import {
   type Track,
 } from "./useListeningQueue";
 import { useNarration, type Inputs } from "./useNarration";
+// Only contiguous played ranges count. Allow for media timer rounding.
+export function playedThrough(ranges: TimeRanges, prefix = 0) {
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.start(i) > prefix + 0.05) break;
+    prefix = Math.max(prefix, ranges.end(i));
+  }
+  return prefix;
+}
 export function clock(seconds: number) {
   const n = Math.max(0, Math.floor(seconds || 0));
   return Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
@@ -353,6 +361,8 @@ export function useAudioPlayer(p: Inputs) {
   }
   function resetLanguage(mode?: Mode) {
     transition = undefined;
+    q.covered = 0;
+    q.heard = [];
     q.override = mode;
     q.done = [];
     q.recording = "";
@@ -363,6 +373,7 @@ export function useAudioPlayer(p: Inputs) {
     const other = following(q.override ?? q.mode, q.language, q.done);
     if (!other) return false;
     transition = other;
+    q.covered = 0;
     q.language = other;
     q.recording = "";
     q.position = 0;
@@ -385,6 +396,7 @@ export function useAudioPlayer(p: Inputs) {
     const lang = order.value[index + direction];
     if (!lang || !q.current) return;
     q.done = order.value.slice(0, index + direction);
+    q.covered = 0;
     q.language = lang;
     void start(q.current, 0, undefined, true);
   }
@@ -572,6 +584,7 @@ export function useAudioPlayer(p: Inputs) {
         : job.fallback
           ? "Headline only."
           : "";
+      if (prior !== job.clip) q.covered = 0;
       if (prior && prior !== job.clip) {
         offset = 0;
         q.position = 0;
@@ -598,6 +611,7 @@ export function useAudioPlayer(p: Inputs) {
       };
       a.ontimeupdate = () => {
         if (token !== version) return;
+        q.covered = playedThrough(a.played, q.covered);
         q.position = a.currentTime;
         if (phase.value === "playing" && !a.paused) {
           account();
@@ -610,6 +624,7 @@ export function useAudioPlayer(p: Inputs) {
       };
       a.onpause = () => {
         if (token !== version || a.ended) return;
+        q.covered = playedThrough(a.played, q.covered);
         relinquish();
         account();
         q.position = a.currentTime;
@@ -617,12 +632,26 @@ export function useAudioPlayer(p: Inputs) {
         n.withdraw();
         q.persist();
       };
+      let ended = false;
       a.onended = () => {
-        if (token !== version || !a.ended) return;
+        if (token !== version || !a.ended || ended) return;
+        ended = true;
+        q.covered = playedThrough(a.played, q.covered);
+        if (
+          q.covered > 0 &&
+          q.covered + 0.05 >= a.duration &&
+          !q.heard.includes(q.language)
+        )
+          q.heard.push(q.language);
         account();
         missed[q.language] = 0;
         if (afterLanguage()) return;
         row.state = failedIds.has(id) ? "failed" : "played";
+        if (
+          row.state === "played" &&
+          order.value.every((lang) => q.heard.includes(lang))
+        )
+          p.completed?.(id);
         q.position = 0;
         failures = 0;
         nextAfterEnd();

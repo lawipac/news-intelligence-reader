@@ -158,7 +158,7 @@ def mock_voice(request):
             },
         )
     if path == "/v1/voices":
-        return httpx.Response(200, json={"voices": ["bf_emma"]})
+        return httpx.Response(200, json={"voices": ["bf_alice", "bf_emma"]})
     if path == "/v1/translate":
         data = json.loads(request.content)
         try:

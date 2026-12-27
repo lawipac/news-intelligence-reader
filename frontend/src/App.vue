@@ -175,6 +175,7 @@ const {
   resultLabel,
   historyOk,
   perform,
+  completed,
   pending,
   notice,
   uncertain,
@@ -186,6 +187,9 @@ const {
   live: live.value,
   category: category.value?.id,
   target: targetId.value,
+  autoRead:
+    !live.value || (!!identity.value && writeMode.value === "interactive"),
+  find: (id: number) => entries.value.find((item) => item.id === id),
 }));
 const blocked = computed(() => busy.value || !!pending.value);
 const offset = computed(
@@ -773,6 +777,7 @@ onUnmounted(() => {
       v-if="signed && audioEnabled"
       ref="audio"
       @prepared="syncPrepared"
+      :completed="completed"
       :sample="!live"
       :mandarin="mandarin"
       :translated-audio="(id: number) => tr?.refresh([id]).catch(() => {})"

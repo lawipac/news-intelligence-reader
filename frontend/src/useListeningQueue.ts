@@ -28,6 +28,8 @@ type Saved = {
   mode?: Mode;
   override?: Mode | null;
   done?: Language[];
+  heard?: Language[];
+  covered?: number;
   recording?: string;
   rows: Track[];
   current: number;
@@ -59,6 +61,8 @@ export function useListeningQueue(p: Inputs) {
   );
   const language = ref<Language>(tracks(mode.value)[0]),
     done = ref<Language[]>([]),
+    covered = ref(0),
+    heard = ref<Language[]>([]),
     override = ref<Mode>(),
     recording = ref("");
   const rows = ref<Track[]>([]),
@@ -107,6 +111,8 @@ export function useListeningQueue(p: Inputs) {
           language.value = q.language ?? "en";
           override.value = q.override ?? undefined;
           done.value = q.done ?? [];
+          covered.value = q.covered ?? 0;
+          heard.value = q.heard ?? [];
           recording.value = q.recording ?? "";
           if (q.mode) mode.value = q.mode;
         }
@@ -132,6 +138,8 @@ export function useListeningQueue(p: Inputs) {
               cursor === current.value ? language.value : tracks(mode.value)[0],
             override: cursor === current.value ? override.value : null,
             recording: cursor === current.value ? recording.value : "",
+            covered: cursor === current.value ? covered.value : 0,
+            heard: cursor === current.value ? [...heard.value] : [],
             done: cursor === current.value ? done.value : [],
           }
         : {}),
@@ -193,6 +201,8 @@ export function useListeningQueue(p: Inputs) {
     mode,
     language,
     done,
+    covered,
+    heard,
     recording,
     override,
     rows,

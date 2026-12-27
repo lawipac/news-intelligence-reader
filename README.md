@@ -1,5 +1,13 @@
 # News Intelligence Reader
 
+## Narration and playback updates · completed on v3G.17
+
+- [x] **Alice UK** is the default English voice (`bf_alice`). Regenerated 111 English recordings and filled two missing recordings for dev. All 113 passed verification. The 41 Mandarin files present at that point were unchanged. Saved voice selections still take precedence.
+- [x] **Sterling pronunciation** now reads “£30bn takeover” as “thirty billion pound takeover” and “worth £30bn” as “worth thirty billion pounds.” Verified the corrected Alice recording by listening. Only the affected English clip was replaced. The [Kokoro Studio patch](docs/kokoro-sterling.patch) includes the rules and regression tests.
+- [x] **Automatic read marking** is active on port 8080 for single-article and queue playback. Verified completion, pause and resume, seeking, manual reversal and bilingual playback with synthetic Firefox tests. No live read writes were used for verification.
+
+In interactive mode, finishing a complete narration marks the article read using the same confirmed update as the read button. Bilingual playback requires both selected languages. Pause and resume count toward completion. Seeking past unheard audio, skipping a track, generation alone and playback errors do not qualify. The article stays visible until refresh. Use **M** or the read button to mark it unread again. Stars are unchanged.
+
 ## Phase 3G.17 completed · v3G.17 active
 
 - [x] **3G.17.1–6** Implemented and measured account and administration improvements using synthetic services. See the [mock benchmark and limitations](docs/MULTI_USER_REVIEW.md#offline-performance-review).
@@ -112,7 +120,7 @@ Fresh validation accepted 100/100 Qwen and 94/100 Tencent pairs. Median warm gen
 
 ## Phase 2 completed | English narration and continuous playback
 
-The Reader uses standalone local Kokoro for English headlines and excerpts. Choose **Play All** for a listening queue or **Prepare** to generate audio without starting playback. Listening leaves read and starred states alone. Live audio remains restricted to the verified Miniflux dev account (ID 3). Scheduled preparation is off by default.
+The Reader uses standalone local Kokoro for English headlines and excerpts. Choose **Play All** for a listening queue or **Prepare** to generate audio without starting playback. At the Phase 2 release, listening left read and starred states alone and live audio was limited to dev. The current playback rules are documented above. Scheduled preparation is off by default.
 
 ### Phase 2 achievements and checklist
 

@@ -161,3 +161,18 @@ Phase 3G.17.8 completed on loopback port 8080. The served JavaScript bundle and 
 - [x] The single activation samples from login through connection readiness took 337.7 ms for dev on the first connection and 63.8 ms for dev2 with a warm pool. The dev directory API took 10.5 ms cached and 11.6 ms on manual refresh. These checks exclude browser rendering. No article mutations or key creation were requested.
 
 For a v3G.17 rollback, stop the listener and preserve the current data and external key. Use the v3G.16 code at cbc1078 with its matching dist316 accounts build and existing multi-user configuration. No schema downgrade is needed. The protected backup317 snapshot is for recovery only. Avoid overwriting subsequent user activity.
+
+## Narration and playback follow-up · v3G.17
+
+The Reader defaults to Alice UK. Existing saved preferences override the default. Kokoro Voice Studio on port 8880 already has the [sterling patch](kokoro-sterling.patch). For a matching unpatched standalone Studio checkout, run the following in its root with the Reader repository alongside it. Check for a clean application before applying. Skip this on an already patched installation.
+
+~~~powershell
+git apply --check --ignore-space-change ../news-intelligence-reader/docs/kokoro-sterling.patch
+git apply --ignore-space-change ../news-intelligence-reader/docs/kokoro-sterling.patch
+~~~
+
+Restart Studio after applying the patch. Regenerate only recordings that need corrected speech. Existing cached narration stays intact until replaced. The targeted Studio suite passed 27 checks. The live replacement matched the preview identity, Alice voice and WAV checksum. Listening confirmed the billion pronunciation.
+
+For playback completion, queue snapshots now retain the contiguous played duration and completed languages. Older snapshots default to no verified coverage. Interactive playback uses the existing confirmed read operation and keeps the article visible until refresh. Read-only and verification modes do not automatically write. Only synthetic playback was used to test article mutations.
+
+The final Reader checks passed 214 backend tests, 13 frontend unit tests and eight multi-user Firefox scenarios. The deployed bundle matched the build. The pre-switch and post-switch checks matched all 156 active recordings (113 English and 43 Mandarin), 115 translation versions, 22 activity records, both account credentials and the active session. Before the switch the previous instance cleared the saved queue and 94 inactive clips. The earlier protected backup retained them.

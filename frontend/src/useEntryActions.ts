@@ -1,4 +1,4 @@
-import { ref, reactive, type Ref } from "vue";
+import { ref, reactive, watch, type Ref } from "vue";
 import type { Entry, Counts } from "./feed";
 
 export type Action = "star" | "status" | "state";
@@ -23,7 +23,13 @@ export function useEntryActions(
   signed: Ref<boolean>,
   editable: Ref<boolean>,
   busy: Ref<boolean>,
-  context = (): { live?: boolean; category?: number; target?: number } => ({}),
+  context = (): {
+    live?: boolean;
+    category?: number;
+    target?: number;
+    autoRead?: boolean;
+    find?: (id: number) => Entry | undefined;
+  } => ({}),
 ) {
   const pending = ref<{ id: number; action: Action }>();
   const uncertain = reactive(new Set<number>());
@@ -117,6 +123,7 @@ export function useEntryActions(
     pending.value = undefined;
   }
   function reset() {
+    finished.clear();
     cancelCounts();
     session++;
     for (const request of historyChecks.values()) request.abort();
@@ -140,6 +147,54 @@ export function useEntryActions(
   function resume() {
     if (Date.now() >= expires) expire();
   }
+  const finished = reactive(new Set<number>());
+  const allowed = () => signed.value && editable.value && context().autoRead;
+  function completed(id: number) {
+    if (allowed() && !uncertain.has(id)) finished.add(id);
+  }
+  // Serialize completions with manual writes and list refreshes, without
+  // holding playback while a confirmed change is in flight.
+  let draining = false;
+  async function drain() {
+    if (draining) return;
+    draining = true;
+    try {
+      while (finished.size && allowed() && !busy.value && !pending.value) {
+        const id = finished.values().next().value!;
+        const current = session;
+        let item = context().find?.(id);
+        if (!item) {
+          try {
+            item = await api<Entry>(
+              "entries/" + id,
+              undefined,
+              "GET",
+              AbortSignal.timeout(15000),
+            );
+            if (item.id !== id) throw Error();
+          } catch {
+            if (current !== session) return;
+            finished.delete(id);
+            notice.value =
+              "Could not check the completed article. Refresh to check its read status.";
+            continue;
+          }
+          if (current !== session || !allowed()) return;
+          if (busy.value || pending.value) break;
+          item = context().find?.(id) ?? item;
+        }
+        finished.delete(id);
+        if (item.status === "unread" && !uncertain.has(id))
+          await perform(item, "status");
+      }
+    } finally {
+      draining = false;
+    }
+  }
+  watch(
+    () => [finished.size, busy.value, pending.value, allowed()],
+    () => void drain(),
+  );
   async function perform(item: Entry, action: Action) {
     if (
       !signed.value ||
@@ -228,6 +283,7 @@ export function useEntryActions(
     resultLabel,
     historyOk,
     perform,
+    completed,
     pending,
     notice,
     uncertain,

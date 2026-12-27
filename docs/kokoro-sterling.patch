@@ -1,0 +1,57 @@
+--- a/narration.py
++++ b/narration.py
+@@ -34,6 +34,8 @@
+     "quarter": r"Q[1-4] 20\d\d",
+     "range": r"(?:19|20)\d\d[–—-](?:19|20)\d\d",
+     "time": r"(?:0?[1-9]|1[0-2]):[0-5]\d ?(?:am|pm|AM|PM)",
++    "sterling": rf"[−+-]?£ ?{NUMBER}(?: ?(?:trillion|billion|million|thousand|(?i:bn|[kmb])))?",
++    "billions": rf"{NUMBER} ?(?i:bn)",
+     "money": rf"[−+-]?(?:US|A)?\$ ?{NUMBER}(?: ?(?:trillion|billion|million|thousand|bn|[kmb]))?",
+     "measure": rf"{NUMBER} ?(?:%|°[CF]|km/h|km|mph)",
+     "initials": r"S&P 500|COVID-19|OpenAI|ChatGPT|BBC|CEO|AWS|AI|US|UK",
+@@ -96,6 +98,15 @@
+             + (" oh " if m.startswith("0") and m != "00" else " ")
+             + (number(m) + " " if m != "00" else "")
+             + " ".join(s[-2:].upper())
++        )
++    if kind == "billions":
++        return number(s[:-2].strip()) + " billion"
++    if kind == "sterling":
++        sign, value, unit = re.fullmatch(rf"([−+-]?)£ ?({NUMBER}) ?(.*)", s).groups()
++        scale = SCALES.get(unit.lower(), unit)
++        singular = not scale and bool(re.fullmatch(r"1(?:\.0+)?", value))
++        return " ".join(
++            filter(None, [number(sign + value), scale, "pound" if singular else "pounds"])
+         )
+     if kind == "money":
+         sign, prefix, value, unit = re.fullmatch(
+@@ -220,6 +231,13 @@
+                 new = "reed" if kind == "present tense" else "red"
+             else:
+                 new = expand(kind, m[0], accent, warnings)
++                # A thirty billion pound takeover, but a price of thirty billion pounds.
++                if kind == "sterling" and re.match(
++                    r"\s+(?:takeover|deal|bid|investment|acquisition|merger|contract)\b",
++                    m.string[m.end():],
++                    re.IGNORECASE,
++                ):
++                    new = new.removesuffix("s")
+             return change(kind, m[0], new)
+ 
+         text = re.sub(regex, replace, text)
+--- a/tests/test_narration.py
++++ b/tests/test_narration.py
+@@ -28,6 +28,13 @@
+         ("At 9:30 am", "At nine thirty A M"),
+         ("On 24 Dec 2026", "On the twenty-fourth of December, twenty twenty-six"),
+         ("From 2024–2026", "From twenty twenty-four to twenty twenty-six"),
++        ("A £30bn takeover", "A thirty billion pound takeover"),
++        ("The cost was £2.5bn.", "The cost was two point five billion pounds."),
++        ("Worth £30bn", "Worth thirty billion pounds"),
++        ("At £1", "At one pound"),
++        ("From £1m to £2BN", "From one million pounds to two billion pounds"),
++        ("Over 30bn shares", "Over thirty billion shares"),
++        ("Code X30bn and BN", "Code X30bn and BN"),
+         ("US$2.4 billion", "two point four billion U S dollars"),
+         ("A$350m", "three hundred and fifty million Australian dollars"),
+         ("Change −3.50%", "Change minus three point five zero percent"),

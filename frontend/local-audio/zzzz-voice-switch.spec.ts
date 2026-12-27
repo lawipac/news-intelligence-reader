@@ -27,7 +27,7 @@ test("switch to Daniel and replace a selected recording", async ({ page }) => {
     });
     return (await response.json())[49].voice;
   };
-  expect(await voice()).toBe("bf_emma");
+  expect(await voice()).toBe("bf_alice");
   await btn("Audio settings").click();
   await page
     .getByRole("combobox", { name: /^Voice/ })
@@ -39,7 +39,7 @@ test("switch to Daniel and replace a selected recording", async ({ page }) => {
   expect(
     (await (await page.request.get("/api/audio/preferences")).json()).voice,
   ).toBe("bm_daniel");
-  expect(await voice()).toBe("bf_emma");
+  expect(await voice()).toBe("bf_alice");
   await btn("Prepare").click();
   const panel = page.getByRole("dialog", { name: "Prepare audio" });
   await panel.getByRole("combobox").first().selectOption("selected");

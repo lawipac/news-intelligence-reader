@@ -216,3 +216,36 @@ test("failed background counts leave confirmed state usable", async () => {
   expect(item.starred).toBe(false);
   expect(api.mock.calls.filter((c) => c[2] === "PUT")).toHaveLength(1);
 });
+
+test("completion waits for refresh, never toggles a read article and checks offscreen status", async () => {
+  const busy = ref(true),
+    enabled = ref(true);
+  const item = { id: 3, status: "unread", starred: true } as Entry;
+  const api = vi
+    .fn()
+    .mockResolvedValueOnce({ ...item })
+    .mockResolvedValueOnce({ entry: { ...item, status: "read" } });
+  const a = useEntryActions(api, ref(), ref(true), ref(true), busy, () => ({
+    live: true,
+    autoRead: enabled.value,
+    find: (id) =>
+      id === 4 ? ({ ...item, id, status: "read" } as Entry) : undefined,
+  }));
+  a.completed(3);
+  a.completed(3);
+  a.completed(4);
+  await Promise.resolve();
+  expect(api).not.toHaveBeenCalled();
+  busy.value = false;
+  await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+  expect(api.mock.calls[0][0]).toBe("entries/3");
+  expect(api.mock.calls[1].slice(0, 3)).toEqual([
+    "entries/3/status",
+    { status: "read", expected: { status: "unread", starred: true } },
+    "PUT",
+  ]);
+  enabled.value = false;
+  a.completed(5);
+  await Promise.resolve();
+  expect(api).toHaveBeenCalledTimes(2);
+});

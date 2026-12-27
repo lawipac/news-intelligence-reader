@@ -37,7 +37,7 @@ class Fake:
             raise httpx.ConnectError("offline")
         path = r.url.path
         if path == "/v1/voices":
-            return httpx.Response(200, json={"voices": ["bf_emma", "af_heart"]})
+            return httpx.Response(200, json={"voices": ["bf_emma", "bf_alice", "af_heart"]})
         if path.endswith("revision"):
             return httpx.Response(200, json={"revision": self.rev})
         if path.endswith("preview"):
@@ -374,12 +374,12 @@ def test_preserve_and_replace(audio):
     ids = [item["id"]] * 2
     first = finish(c, c.post(path).json())
     assert c.put(
-        "/api/audio/preferences", json={"voice": "af_heart", "speed": 0.95}
+        "/api/audio/preferences", json={"voice": "bf_emma", "speed": 0.95}
     ).is_success
     f.offline = True
     assert finish(c, c.post(path).json())["clip"] == first["clip"]
     row = c.post("/api/audio/metadata", json={"ids": ids}).json()[str(ids[0])]
-    assert row["voice"] == "bf_emma"
+    assert row["voice"] == "bf_alice"
     batch = c.post(url, json={"ids": ids}).json()["id"]
     assert wait_batch(c, batch)["cached"] == 1
     assert c.post(url, json={"ids": ids, "force": True}).status_code == 422
@@ -392,7 +392,7 @@ def test_preserve_and_replace(audio):
     assert c.post(f"{url}/{batch}/retry").is_success
     assert wait_batch(c, batch)["ready"] == 1
     assert finish(c, c.post(path).json())["clip"] != first["clip"]
-    assert f.payload["voice"] == "af_heart" and f.calls == 3
+    assert f.payload["voice"] == "bf_emma" and f.calls == 3
 
 
 def test_batch_controls(audio):
@@ -538,7 +538,7 @@ def test_audio_contract_diagnostics_and_cache_outage(audio, monkeypatch):
     result = c.get("/api/audio/diagnostics")
     d = result.json()
     assert d["free_bytes"] is None and d["pending"] == d["active_batches"] == 0
-    assert d["metrics"]["hit"]["count"] == 1 and d["voice"] == "bf_emma"
+    assert d["metrics"]["hit"]["count"] == 1 and d["voice"] == "bf_alice"
     assert item["title"] not in result.text and "private path" not in result.text
     c.post("/api/auth/logout")
     assert c.get("/api/audio/diagnostics").status_code == 401

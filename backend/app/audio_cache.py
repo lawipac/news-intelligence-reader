@@ -26,7 +26,7 @@ class Preferences(BaseModel, extra="forbid"):
     gap_ms: int = Field(1200, ge=0, le=10000)
     reverse: bool = False
     queue_limit: int = Field(500, ge=1, le=500)
-    voice: str = "bf_emma"
+    voice: str = "bf_alice"
     mix: str | None = None
     weight: float = Field(0.5, ge=0, le=1)
     speed: float = Field(1.0, ge=0.65, le=1.4)

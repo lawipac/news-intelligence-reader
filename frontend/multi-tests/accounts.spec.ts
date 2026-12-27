@@ -211,3 +211,54 @@ test("administration preserves playback, scroll and browser history", async ({
   expect(await p.evaluate(() => performance.timeOrigin)).toBe(before);
   await expect(p.locator("article[data-playing=playing]")).toHaveCount(1);
 });
+
+test("only full playback marks read and bilingual waits for both tracks", async ({
+  page: p,
+}) => {
+  test.setTimeout(45000);
+  await login(p, "bob");
+  const writes: string[] = [];
+  p.on("request", (r) => {
+    if (r.method() === "PUT" && r.url().endsWith("/status"))
+      writes.push(r.postDataJSON().status);
+  });
+  const first = p.locator("article").first();
+  const play = async () => {
+    await first.locator(".voice-action").click();
+    await expect(first).toHaveAttribute("data-playing", "playing");
+  };
+  const media = p.locator("audio").first();
+  await play();
+  await media.evaluate((a: HTMLAudioElement) => {
+    a.currentTime = a.duration - 0.25;
+  });
+  await expect(first).not.toHaveAttribute("data-playing", "playing");
+  expect(writes).toEqual([]);
+  await play();
+  await media.evaluate((a: HTMLAudioElement) => a.pause());
+  await expect(first).toHaveAttribute("data-playing", "paused");
+  expect(writes).toEqual([]);
+  await media.evaluate((a: HTMLAudioElement) => {
+    a.playbackRate = 4;
+    return a.play();
+  });
+  await expect(first).toHaveClass(/\bread\b/, { timeout: 13000 });
+  expect(writes).toEqual(["read"]);
+  await first.getByRole("button", { name: /Mark as unread/ }).click();
+  await expect(first).toHaveClass(/unread/);
+  await p.getByRole("button", { name: "双语", exact: true }).click();
+  await play();
+  await media.evaluate((a: HTMLAudioElement) => {
+    a.playbackRate = 4;
+    return new Promise<void>((resolve) =>
+      a.addEventListener("ended", () => resolve(), { once: true }),
+    );
+  });
+  expect(writes).toEqual(["read", "unread"]);
+  await expect(first).toHaveAttribute("data-playing", "playing");
+  await media.evaluate((a: HTMLAudioElement) => {
+    a.playbackRate = 4;
+  });
+  await expect(first).toHaveClass(/\bread\b/, { timeout: 13000 });
+  expect(writes).toEqual(["read", "unread", "read"]);
+});

@@ -21,6 +21,8 @@ class Progress(BaseModel, extra="forbid"):
     language: Literal["en", "zh"] = "en"
     mode: Literal["en", "zh", "en-zh", "zh-en"] = "en"
     override: Literal["en", "zh", "en-zh", "zh-en"] | None = None
+    covered: float = Field(default=0, ge=0, le=86400)
+    heard: list[Literal["en", "zh"]] = Field(default_factory=list, max_length=2)
     done: list[Literal["en", "zh"]] = Field(default_factory=list, max_length=2)
     recording: str = Field(default="", pattern="^([a-f0-9]{32})?$")
 

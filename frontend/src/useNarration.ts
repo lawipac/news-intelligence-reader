@@ -1,6 +1,7 @@
 import { reactive, onUnmounted, watch, ref } from "vue";
 import type { Entry } from "./feed";
 export type Inputs = {
+  completed?: (id: number) => void;
   mandarin?: boolean;
   translatedAudio?: (id: number) => void;
   items: Entry[];
