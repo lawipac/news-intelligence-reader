@@ -1,3 +1,4 @@
+import { prefs, scopeName, profile, accountApi } from "./account";
 import { nextTick, computed, onUnmounted, reactive, ref, watch } from "vue";
 import {
   useListeningQueue,
@@ -31,9 +32,9 @@ export function useAudioPlayer(p: Inputs) {
   const paused = computed(
     () => !["playing", "between", "preparing"].includes(phase.value),
   );
-  const speed = ref(Number(localStorage.getItem("reader.rate")) || 1),
-    volume = ref(Number(localStorage.getItem("reader.volume") ?? 1));
-  const zhSpeed = ref(Number(localStorage.getItem("reader.zhRate")) || 1);
+  const speed = ref(Number(prefs.getItem("reader.rate")) || 1),
+    volume = ref(Number(prefs.getItem("reader.volume") ?? 1));
+  const zhSpeed = ref(Number(prefs.getItem("reader.zhRate")) || 1);
   const rate = computed({
     get: () => (q.language === "zh" ? zhSpeed.value : speed.value),
     set: (v: number) => {
@@ -41,20 +42,20 @@ export function useAudioPlayer(p: Inputs) {
       else speed.value = v;
     },
   });
-  const gap = ref(Number(localStorage.getItem("reader.languageGap") ?? 800)),
-    strict = ref(localStorage.getItem("reader.strict") === "true");
+  const gap = ref(Number(prefs.getItem("reader.languageGap") ?? 800)),
+    strict = ref(prefs.getItem("reader.strict") === "true");
   const order = computed(() => tracks(q.override ?? q.mode));
   let transition: Language | undefined;
   const missed = { en: 0, zh: 0 };
   const failedIds = new Set<number>();
-  const follow = ref(localStorage.getItem("reader.follow") || "smart"),
+  const follow = ref(prefs.getItem("reader.follow") || "smart"),
     suspended = ref(false);
   const collecting = ref(false),
     proposal = ref<Track[]>(),
     preparing = ref<number>();
   const channel =
     typeof BroadcastChannel !== "undefined"
-      ? new BroadcastChannel("reader-playback")
+      ? new BroadcastChannel(scopeName("reader-playback"))
       : null;
   let version = 0,
     collection = 0,
@@ -149,16 +150,16 @@ export function useAudioPlayer(p: Inputs) {
     () => q.mode,
     (mode) => {
       if (!p.mandarin) return;
-      localStorage.setItem("reader.mode", mode);
+      prefs.setItem("reader.mode", mode);
       ahead.clear();
       if (q.rows.length) q.persist();
       if (phase.value === "playing") void prepare();
     },
   );
   watch([gap, strict, zhSpeed], () => {
-    localStorage.setItem("reader.languageGap", String(gap.value));
-    localStorage.setItem("reader.strict", String(strict.value));
-    localStorage.setItem("reader.zhRate", String(zhSpeed.value));
+    prefs.setItem("reader.languageGap", String(gap.value));
+    prefs.setItem("reader.strict", String(strict.value));
+    prefs.setItem("reader.zhRate", String(zhSpeed.value));
   });
   function playback() {
     const a = player.value;
@@ -167,8 +168,8 @@ export function useAudioPlayer(p: Inputs) {
     a.defaultPlaybackRate = rate.value;
     a.playbackRate = rate.value;
     a.preservesPitch = true;
-    localStorage.setItem("reader.rate", String(speed.value));
-    localStorage.setItem("reader.volume", String(volume.value));
+    prefs.setItem("reader.rate", String(speed.value));
+    prefs.setItem("reader.volume", String(volume.value));
   }
   let queueView = "";
   function viewKey() {
@@ -260,7 +261,7 @@ export function useAudioPlayer(p: Inputs) {
     if (follow.value === "smart" && active.value) suspended.value = true;
   }
   watch(follow, (v) => {
-    localStorage.setItem("reader.follow", v);
+    prefs.setItem("reader.follow", v);
     suspended.value = false;
     if (active.value && v !== "off") void locate(false);
   });
@@ -272,7 +273,15 @@ export function useAudioPlayer(p: Inputs) {
       tick = 0;
     }
   }
+  let heartbeat = 0;
+  function relinquish() {
+    if (!heartbeat) return;
+    clearInterval(heartbeat);
+    heartbeat = 0;
+    void accountApi("listening/lease/release", {}).catch(() => {});
+  }
   function release(nextId?: number) {
+    relinquish();
     version++;
     account();
     clearTimeout(timer);
@@ -484,9 +493,31 @@ export function useAudioPlayer(p: Inputs) {
   }
   async function playMedia(a: HTMLAudioElement, token: number) {
     try {
+      if (profile.value) {
+        await accountApi("listening/lease/start", {});
+        if (token !== version) return;
+        clearInterval(heartbeat);
+        heartbeat = window.setInterval(async () => {
+          try {
+            const r = await accountApi<{ active: boolean }>(
+              "listening/lease/keep",
+              {},
+            );
+            if (r.active) return;
+          } catch {
+            /* Fail closed on a lost playback lease. */
+          }
+          if (token === version) {
+            a.pause();
+            n.notice =
+              "Playback paused. Check the active device or connection.";
+          }
+        }, 4000);
+      }
       await a.play();
     } catch {
       if (token === version && a.paused) {
+        relinquish();
         phase.value = "paused";
         n.notice = "Playback paused. Press Play to resume.";
       }
@@ -579,6 +610,7 @@ export function useAudioPlayer(p: Inputs) {
       };
       a.onpause = () => {
         if (token !== version || a.ended) return;
+        relinquish();
         account();
         q.position = a.currentTime;
         phase.value = "paused";
@@ -603,7 +635,10 @@ export function useAudioPlayer(p: Inputs) {
           }),
         );
       };
-      a.src = "/api/audio/" + clip;
+      a.src =
+        "/api/audio/" +
+        clip +
+        (profile.value ? "?device=" + profile.value.device : "");
       playback();
       lease = window.setInterval(() => {
         if (phase.value === "playing") {

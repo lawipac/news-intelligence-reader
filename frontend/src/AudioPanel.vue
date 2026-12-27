@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { deviceHeaders, multi } from "./account";
 import { modes, tracks } from "./useListeningQueue";
 import PreparationManager from "./PreparationManager.vue";
 import { ref, watch } from "vue";
@@ -157,7 +158,11 @@ async function previewVoice() {
     problem.value = "Preparing voice preview…";
     const r = await fetch("/api/mandarin/preview", {
       method: "POST",
-      headers: { "X-Reader": "1", "Content-Type": "application/json" },
+      headers: {
+        "X-Reader": "1",
+        ...deviceHeaders(),
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(prefs.value),
       signal: AbortSignal.timeout(95000),
     });
@@ -482,7 +487,11 @@ defineExpose({
             >
               Preview voice
             </button>
-            <a href="http://127.0.0.1:8882/" target="_blank" rel="noreferrer"
+            <a
+              v-if="!multi"
+              href="http://127.0.0.1:8882/"
+              target="_blank"
+              rel="noreferrer"
               >Open Voice Studio</a
             >
           </div>

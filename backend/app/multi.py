@@ -1,0 +1,471 @@
+"""Account-bound routes for the isolated preview and explicitly configured live application."""
+
+import json
+import time
+from collections import deque
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, StrictBool, TypeAdapter, ValidationError
+
+from . import audio, entry_service, listening, mandarin, translation, voice_review
+from .accounts import Accounts, Login, digest
+from .live_miniflux import IdentityError
+from .review_fixtures import Fixture
+from .workspaces import Lane, Workspace
+
+COOKIE = "reader3g"
+HOST = "127.0.0.1:8093"
+DIST = Path(__file__).resolve().parents[2] / ".tools" / "dist3g"
+context = ContextVar("workspace")
+
+
+class Rule(BaseModel, extra="forbid"):
+    word: str = Field(min_length=1, max_length=32)
+    sound: str = Field(min_length=1, max_length=60)
+    enabled: StrictBool
+
+
+rules = TypeAdapter(list[Rule])
+ratings = TypeAdapter(dict[int, Literal["Good", "Needs work", "Unsure"]])
+
+
+def valid_preference(key, value):
+    if len(value) > 20000:
+        return False
+    try:
+        if key == "sample.3f.pronunciation":
+            return len(rules.validate_json(value)) <= 60
+        if key == "sample.3f.pronunciation.ratings":
+            return all(
+                0 <= i < len(voice_review.SAMPLES) for i in ratings.validate_json(value)
+            )
+        if len(value) > 32:
+            return False
+        key = (
+            key.replace("reader.translation.live", "reader.translation.sample")
+            if key in {"reader.translation.live", "reader.translation.live.auto"}
+            else key
+        )
+        if key in ("reader.rate", "reader.zhRate"):
+            return float(value) in (0.75, 0.85, 0.9, 0.95, 1, 1.1, 1.25, 1.5, 1.75, 2)
+        if key == "reader.languageGap":
+            return value.isascii() and value.isdigit() and 0 <= int(value) <= 5000
+        return value in {
+            "reader.mode": {"en", "zh", "en-zh", "zh-en"},
+            "reader.follow": {"smart", "always", "off"},
+            "reader.strict": {"true", "false"},
+            "reader.translation.sample": {"0", "1", "2"},
+            "reader.translation.sample.auto": {"visible", "loaded", "manual"},
+        }.get(key, set())
+    except (ValueError, ValidationError):
+        return False
+
+
+def create(root, allow=None, clock=time.time, *, registry=None):
+    live = registry is not None
+    host = "127.0.0.1:8080" if live else HOST
+    cookie = "reader316" if live else COOKIE
+    dist = DIST.parent / "dist316" if live else DIST
+    fixture = None
+    if live:
+        allow = registry.allow
+    else:
+        root.mkdir(parents=True, exist_ok=True)
+        marker = root / ".synthetic-3g"
+        if not marker.exists() and any(root.iterdir()):
+            raise RuntimeError("Use an empty synthetic directory")
+        marker.touch()
+        fixture = Fixture(root)
+        registry = Accounts(root, fixture.transport, allow, clock)
+    db = registry.db
+    lane = Lane()
+    spaces = {}
+    attempts = deque()
+
+    def workspace(row):
+        uid = row["uid"]
+        if uid not in spaces:
+            spaces[uid] = Workspace(root, registry, fixture, row, lane)
+        return spaces[uid]
+
+    @asynccontextmanager
+    async def lifecycle(app):
+        for row in db.execute("SELECT * FROM accounts WHERE ciphertext IS NOT NULL"):
+            if allow is None or row["uid"] in allow:
+                workspace(row)
+        try:
+            yield
+        finally:
+            for w in spaces.values():
+                await w.close()
+            registry.close()
+            if fixture:
+                fixture.db.close()
+
+    app = FastAPI(lifespan=lifecycle, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.registry = registry
+    app.state.fixture = fixture
+    app.state.spaces = spaces
+
+    async def lookup(raw, fresh=False):
+        if not live:
+            return registry.session(raw, fresh)
+        record = db.execute(
+            "SELECT uid FROM sessions WHERE hash=? AND expires>?",
+            (digest(raw), clock()),
+        ).fetchone()
+        if not record:
+            raise HTTPException(401, "Sign in required")
+        return await registry.locked(record["uid"], registry.session, raw, fresh)
+
+    @app.exception_handler(httpx.HTTPError)
+    @app.exception_handler(IdentityError)
+    @app.exception_handler(TimeoutError)
+    async def failed(req, exc):
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in (
+            401,
+            403,
+            404,
+            429,
+        ):
+            return JSONResponse(
+                {
+                    "detail": "Sign in required"
+                    if exc.response.status_code == 401
+                    else "Resource unavailable"
+                },
+                exc.response.status_code,
+            )
+        return JSONResponse(
+            {"detail": "Miniflux unavailable or identity mismatch"}, 502
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(req, exc):
+        return JSONResponse({"detail": "Invalid request"}, 422)
+
+    @app.middleware("http")
+    async def guard(req, call_next):
+        if (
+            req.headers.get("host") != host
+            or req.method != "GET"
+            and (
+                req.headers.get("origin") != "http://" + host
+                or req.headers.get("x-reader") != "1"
+            )
+        ):
+            return Response(status_code=403)
+        res = await call_next(req)
+        res.headers.update(
+            {
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+            }
+        )
+        return res
+
+    @app.get("/admin")
+    async def administration(request: Request):
+        try:
+            session = await lookup(request.cookies.get(cookie, ""), fresh=True)
+        except HTTPException as exc:
+            if exc.status_code == 401:
+                return RedirectResponse("/")
+            raise
+        if not session["admin"]:
+            raise HTTPException(403, "Administrator required")
+        return FileResponse(dist / "index.html")
+
+    @app.get("/api/health")
+    async def health():
+        return {"synthetic": not live, "version": "3G.16" if live else "3G.12"}
+
+    def profile(s):
+        return dict(
+            authenticated=True,
+            source="live" if live else "sample",
+            writeMode="interactive" if live else "",
+            editable=True,
+            translation=True,
+            mandarin=True,
+            username=s["username"],
+            admin=bool(s["admin"]),
+            device=s["device"],
+            workspace=s["workspace"],
+            preferences=json.loads(s["settings"]),
+            remaining=int(s["expires"] - clock()),
+            **audio.capabilities(),
+        )
+
+    @app.post("/api/auth/login")
+    async def login(data: Login, request: Request, response: Response):
+        now = clock()
+        while attempts and attempts[0][0] <= now - 60:
+            attempts.popleft()
+        name = digest(data.username.casefold())
+        ip = request.client.host if request.client else "local"
+        if (
+            len(attempts) >= 120
+            or sum(a == ip for _, a, b in attempts) >= 60
+            or sum(b == name for _, a, b in attempts) >= 8
+        ):
+            raise HTTPException(429, "Wait a minute before signing in")
+        attempts.append((now, ip, name))
+        raw, ttl = await registry.authenticate(data) if live else registry.login(data)
+        if live:
+            row = registry.session(raw)
+            old = spaces.get(row["uid"])
+            if old and not old.source.current():
+                async with registry.locks[row["uid"]]:
+                    if spaces.get(row["uid"]) is old:
+                        await old.close()
+                        spaces.pop(row["uid"])
+            workspace(row)
+        db.execute(
+            "DELETE FROM sessions WHERE hash=?",
+            (digest(request.cookies.get(cookie, "")),),
+        )
+        response.set_cookie(
+            cookie,
+            raw,
+            httponly=True,
+            samesite="strict",
+            max_age=ttl if data.remember else None,
+        )
+        return profile(registry.session(raw))
+
+    async def require(request: Request):
+        s = await lookup(request.cookies.get(cookie, ""))
+        path = request.url.path
+        media = (
+            request.method == "GET"
+            and path.startswith("/api/audio/")
+            and request.query_params.get("device") == s["device"]
+        )
+        bootstrap = (
+            path == "/api/auth/session" and "x-reader-device" not in request.headers
+        )
+        if not (
+            media or bootstrap or request.headers.get("x-reader-device") == s["device"]
+        ):
+            raise HTTPException(401, "Sign in required")
+        w = workspace(s)
+        request.state.session_hash = s["hash"]
+        request.state.user = s
+        if (
+            path == "/api/listening/session"
+            and request.method == "PUT"
+            and w.until > clock()
+            and w.holder != s["device"]
+        ):
+            raise HTTPException(409, "Playback has moved to another device")
+        token = context.set(w)
+        try:
+            yield
+        finally:
+            context.reset(token)
+
+    api = APIRouter(prefix="/api", dependencies=[Depends(require)])
+
+    @api.get("/auth/session")
+    async def session(request: Request):
+        return profile(request.state.user)
+
+    @api.post("/auth/logout")
+    async def logout(request: Request, response: Response, all_devices: bool = False):
+        s = request.state.user
+        if all_devices:
+            db.execute("DELETE FROM sessions WHERE uid=?", (s["uid"],))
+        else:
+            db.execute("DELETE FROM sessions WHERE hash=?", (s["hash"],))
+        w = context.get()
+        if all_devices or w.holder == s["device"]:
+            w.until = 0
+        response.delete_cookie(cookie)
+        return {}
+
+    @api.get("/devices")
+    async def devices(request: Request):
+        return [
+            dict(r)
+            for r in db.execute(
+                "SELECT device,started,expires FROM sessions WHERE uid=? AND expires>? ORDER BY started DESC",
+                (request.state.user["uid"], clock()),
+            )
+        ]
+
+    @api.delete("/devices/{device}")
+    async def disconnect(device: str, request: Request):
+        db.execute(
+            "DELETE FROM sessions WHERE uid=? AND device=?",
+            (request.state.user["uid"], device),
+        )
+        return {}
+
+    @api.post("/listening/lease/{action}")
+    async def lease(action: Literal["start", "keep", "release"], request: Request):
+        w = context.get()
+        device = request.state.user["device"]
+        if action != "start" and w.holder != device:
+            return {"active": False}
+        w.holder = device
+        w.until = clock() + (0 if action == "release" else 20)
+        return {"active": action != "release"}
+
+    @api.put("/preferences")
+    async def save(settings: dict[str, str]):
+        if any(not valid_preference(k, v) for k, v in settings.items()):
+            raise HTTPException(422, "Invalid settings")
+        db.execute(
+            "UPDATE accounts SET settings=? WHERE uid=?",
+            (
+                json.dumps(
+                    json.loads(registry.row(context.get().uid)["settings"]) | settings
+                ),
+                context.get().uid,
+            ),
+        )
+        return {}
+
+    @api.get("/admin/users")
+    async def admin():
+        uid = context.get().uid
+        users = (
+            await registry.locked(uid, registry.directory, uid)
+            if live
+            else registry.directory(uid)
+        )
+        return {
+            "users": users,
+            "waiting": len(lane.waiting),
+            "busy": lane.busy,
+            "bytes": sum(w.audio.cache.stats()["bytes"] for w in spaces.values()),
+        }
+
+    @api.get("/connection")
+    async def connection(request: Request):
+        w = context.get()
+        if not live:
+            raise HTTPException(404)
+        return {**profile(request.state.user), **await w.writer.identify()}
+
+    @api.get("/entries/{entry_id}/activity")
+    async def activity(entry_id: int):
+        writer = context.get().writer
+        if not writer:
+            raise HTTPException(404)
+        writer.policy.require(entry_id)
+        return {"saved": await writer.saved(entry_id)}
+
+    @api.get("/categories")
+    async def categories(refresh: bool = False):
+        return await context.get().source.categories(refresh)
+
+    @api.get("/counts")
+    async def counts(category: int | None = Query(None, gt=0), refresh: bool = False):
+        return await context.get().source.counts(category, refresh)
+
+    @api.get("/entries")
+    async def entries(
+        request: Request,
+        view: Literal["all", "unread", "starred"] = "unread",
+        category: int | None = Query(None, gt=0),
+        limit: int = Query(30, ge=1, le=100),
+        offset: int = Query(0, ge=0, le=1000000),
+    ):
+        w = context.get()
+        page = await w.source.entries(view, category, limit, offset)
+        w.remember(page.items)
+        return page
+
+    @api.get("/entries/{entry_id}")
+    async def detail(request: Request, entry_id: int):
+        w = context.get()
+        item = await w.source.entry(entry_id)
+        w.remember([item])
+        return item
+
+    @api.get("/entries/{entry_id}/state")
+    async def state(
+        request: Request, entry_id: int, category: int | None = Query(None, gt=0)
+    ):
+        return await context.get().change(
+            entry_id, key=request.state.session_hash, category=category
+        )
+
+    @api.put("/entries/{entry_id}/star")
+    async def star(
+        request: Request,
+        entry_id: int,
+        data: entry_service.Star,
+        category: int | None = Query(None, gt=0),
+    ):
+        return await context.get().change(
+            entry_id, "starred", data, key=request.state.session_hash, category=category
+        )
+
+    @api.put("/entries/{entry_id}/status")
+    async def status(
+        request: Request,
+        entry_id: int,
+        data: entry_service.Status,
+        category: int | None = Query(None, gt=0),
+    ):
+        return await context.get().change(
+            entry_id, "status", data, key=request.state.session_hash, category=category
+        )
+
+    def current():
+        return context.get().audio
+
+    def translator(req):
+        return context.get().translation
+
+    def auth(req, svc):
+        w = context.get()
+        return lambda: w.translation is svc and w.authorized(req.state.session_hash)
+
+    async def preview_only():
+        if live:
+            raise HTTPException(404)
+
+    @api.get("/voice-review/{index}", dependencies=[Depends(preview_only)])
+    async def mock_original(index: int):
+        return await mock_preview(index, voice_review.Draft())
+
+    @api.post("/voice-review/{index}", dependencies=[Depends(preview_only)])
+    async def mock_preview(index: int, draft: voice_review.Draft):
+        if not 0 <= index < len(voice_review.SAMPLES):
+            raise HTTPException(404)
+        a = current()
+        async with a.worker.slot({"priority": 1}):
+            _, _, wav = await a.zh.render(
+                {
+                    "provider": "ko",
+                    "voice": "zm_yunyang",
+                    "input": draft.apply(voice_review.SAMPLES[index]["text"]),
+                }
+            )
+        return Response(wav, media_type="audio/wav")
+
+    @api.get("/voice-review", dependencies=[Depends(preview_only)])
+    async def samples():
+        return voice_review.SAMPLES
+
+    api.include_router(audio.routes(current))
+    api.include_router(listening.routes(current, entries, detail))
+    api.include_router(translation.routes(translator, auth))
+    api.include_router(mandarin.routes(current, translator, auth, lambda: True))
+    app.include_router(api)
+    app.mount("/", StaticFiles(directory=dist, html=True, check_dir=False))
+    return app

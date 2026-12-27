@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AccountMenu from "./AccountMenu.vue";
+import { deployed, multi, deviceHeaders } from "./account";
 import TranslationPanel from "./TranslationPanel.vue";
 import {
   Languages,
@@ -106,9 +108,19 @@ let expiresAt = 0;
 function expireAfter(seconds: number) {
   clearTimeout(expiry);
   expiresAt = Date.now() + seconds * 1000;
-  expiry = window.setTimeout(expire, seconds * 1000);
+  expiry = window.setTimeout(
+    () => {
+      if (Date.now() >= expiresAt) expire();
+      else expireAfter((expiresAt - Date.now()) / 1000);
+    },
+    Math.min(2000000000, seconds * 1000),
+  );
 }
 function expire() {
+  if (deployed) {
+    location.reload();
+    return;
+  }
   clear();
   error.value = "Session expired. Sign in again.";
 }
@@ -265,14 +277,22 @@ async function api<T>(
           signal:
             signal ??
             AbortSignal.timeout(path.startsWith("mandarin/") ? 40000 : 20000),
-          headers: { "Content-Type": "application/json", "X-Reader": "1" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-Reader": "1",
+            ...deviceHeaders(),
+          },
           body: JSON.stringify(body),
         }
-      : { signal: signal ?? AbortSignal.timeout(20000) },
+      : {
+          headers: deviceHeaders(),
+          signal: signal ?? AbortSignal.timeout(20000),
+        },
   );
   if (!res.ok) {
     const reason =
       (await res.json().catch(() => null))?.detail || "Reader unavailable";
+    if (multi && res.status === 401) location.reload();
     if (res.status === 401 && signed.value && !signal?.aborted) {
       clear();
       error.value = reason;
@@ -574,6 +594,7 @@ const keys = computed(() => [
   ["Esc", "Close article or shortcut help"],
 ]);
 function key(event: KeyboardEvent) {
+  if (document.querySelector("dialog.account[open]")) return;
   if (help.value?.open || audio.value?.opened()) return;
   if (
     mandarin.value &&
@@ -741,7 +762,9 @@ onUnmounted(() => {
     <Newspaper class="brand" />
     <strong>
       News Intelligence Reader
-      <small class="reader-version" title="Reader version">v3F.15</small>
+      <small class="reader-version" title="Reader version">{{
+        deployed ? "v3G.16" : multi ? "v3G.12" : "v3F.15"
+      }}</small>
     </strong>
     <AudioPanel
       v-if="signed && audioEnabled"
@@ -757,8 +780,9 @@ onUnmounted(() => {
       :selected="selected"
       :api="api"
     />
+    <AccountMenu v-if="multi && signed" />
     <button
-      v-if="signed"
+      v-else-if="signed"
       class="badge ml-auto"
       aria-label="Connection information"
       aria-haspopup="dialog"
@@ -778,7 +802,7 @@ onUnmounted(() => {
             : badge
       }}</button><span v-else class="ml-auto"></span>
     <button
-      v-if="signed"
+      v-if="signed && !multi"
       aria-label="Sign out"
       title="Sign out"
       :disabled="blocked"
@@ -1089,7 +1113,11 @@ onUnmounted(() => {
         v-if="translated"
         ref="tr"
         :listening-mode="mandarin ? audio?.q.mode : undefined"
-        @display-selection="(mode) => { if (mandarin && audio) audio.listeningMode = mode; }"
+        @display-selection="
+          (mode) => {
+            if (mandarin && audio) audio.listeningMode = mode;
+          }
+        "
         :items="entries"
         :api="api"
         :live="live"

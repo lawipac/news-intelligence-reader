@@ -28,9 +28,13 @@ async def probe(name, audio, translations):
                 )
             elif name == "Translation":
                 key = (
-                    Path(os.environ["READER_TRANSLATION_KEY_FILE"])
-                    .read_text("ascii")
-                    .strip()
+                    "m" * 40
+                    if getattr(translations, "synthetic", False)
+                    else (
+                        Path(os.environ["READER_TRANSLATION_KEY_FILE"])
+                        .read_text("ascii")
+                        .strip()
+                    )
                 )
                 if not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", key):
                     raise OSError

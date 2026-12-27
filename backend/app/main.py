@@ -31,13 +31,16 @@ if not os.environ.get("READER_SKIP_DOTENV"):
     load_dotenv(root / ".env", interpolate=False)
 
 
-policy = write_policy.configured(approval)
-endpoint = config.live_endpoint(policy is not None)
+multi_live = bool(os.getenv("READER_MULTI_ACCOUNTS")) and not os.getenv(
+    "READER_SKIP_DOTENV"
+)
+policy = None if multi_live else write_policy.configured(approval)
+endpoint = None if multi_live else config.live_endpoint(policy is not None)
 source = (
     DevelopmentReader(endpoint, None)
     if endpoint
     else offline_source()
-    if config.preview()
+    if not multi_live and config.preview()
     else mf.SampleReader()
 )
 
@@ -677,3 +680,8 @@ app.mount(
         check_dir=False,
     ),
 )
+
+if multi_live:
+    from .live_accounts import application
+
+    app = application(root)

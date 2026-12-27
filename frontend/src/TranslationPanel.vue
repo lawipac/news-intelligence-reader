@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { deployed, prefs } from "./account";
+
 import { ref, reactive, watch, nextTick, onUnmounted, computed } from "vue";
 import { Languages, Settings2 } from "@lucide/vue";
 import type { Entry, Page } from "./feed";
@@ -51,9 +53,10 @@ const listeningModes = ["en", "en-zh", "zh"] as const;
 const emit = defineEmits<{
   displaySelection: [mode: (typeof listeningModes)[number]];
 }>();
-const storage = "reader.translation." + (props.live ? "dev3" : "sample");
-const mode = ref(Number(localStorage.getItem(storage)) || 0);
-const policy = ref(localStorage.getItem(storage + ".auto") || "visible");
+const storage =
+  "reader.translation." + (deployed ? "live" : props.live ? "dev3" : "sample");
+const mode = ref(Number(prefs.getItem(storage)) || 0);
+const policy = ref(prefs.getItem(storage + ".auto") || "visible");
 const rows = reactive<Record<number, Row>>({}),
   errors = reactive<Record<number, string>>({});
 const overrides = reactive<Record<number, number>>({});
@@ -238,7 +241,7 @@ watch(
 );
 watch(() => [props.selected, props.playing], auto);
 watch(policy, (v) => {
-  localStorage.setItem(storage + ".auto", v);
+  prefs.setItem(storage + ".auto", v);
   auto();
 });
 onUnmounted(() => {
@@ -260,7 +263,7 @@ async function change(n: number, fromDisplay = true) {
   const top = anchor?.getBoundingClientRect().top;
   mode.value = n;
   if (fromDisplay) emit("displaySelection", listeningModes[n]);
-  localStorage.setItem(storage, String(n));
+  prefs.setItem(storage, String(n));
   for (const id in overrides) delete overrides[id];
   auto();
   await nextTick();

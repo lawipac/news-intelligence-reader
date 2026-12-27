@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { deployed, multi } from "./account";
 import { onMounted, ref } from "vue";
 import VoiceReview from "./VoiceReview.vue";
 import type { Inputs } from "./useNarration";
@@ -70,7 +71,7 @@ onMounted(refresh);
       {{
         sample
           ? "Synthetic library · Miniflux disconnected"
-          : "Verified dev session"
+          : "Verified Miniflux session"
       }}
       · Scheduler {{ summary.armed ? "armed" : "inactive" }}
     </p>
@@ -127,7 +128,7 @@ onMounted(refresh);
         Export diagnostics
       </button>
     </div>
-    <p>
+    <p v-if="!multi">
       Pronunciation dictionaries ·
       <a href="http://127.0.0.1:8880/" target="_blank" rel="noopener noreferrer"
         >English Studio</a
@@ -137,7 +138,10 @@ onMounted(refresh);
         >Mandarin Studio</a
       >
     </p>
-    <small
+    <small v-if="multi && !deployed"
+      >These service responses and audio clips are simulated.</small
+    >
+    <small v-else
       >Health checks query local metadata only. Unverified means the Studio does
       not report the capability.</small
     >

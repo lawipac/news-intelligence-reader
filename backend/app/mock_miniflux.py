@@ -92,10 +92,10 @@ def snapshot():
         return [row | state.get(row["id"], {}) for row in initial]
 
 
-def counts():
+def counts(rows=None):
     by_category = {str(c["id"]): 0 for c in categories}
     starred = by_category.copy()
-    for row in snapshot():
+    for row in snapshot() if rows is None else rows:
         if row["status"] == "unread":
             key = str(row["feed"]["category"]["id"])
             by_category[key] += 1

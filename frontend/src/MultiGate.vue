@@ -1,0 +1,183 @@
+<script setup lang="ts">
+import { ref, onMounted } from "vue";
+import { Newspaper, Eye, EyeOff, ShieldCheck } from "@lucide/vue";
+import App from "./App.vue";
+import AdminReview from "./AdminReview.vue";
+const directory = location.pathname === "/admin";
+import {
+  deployed,
+  accountApi,
+  profile,
+  resetTabs,
+  type Profile,
+} from "./account";
+const name = ref(""),
+  password = ref(""),
+  remember = ref(false),
+  visible = ref(false),
+  busy = ref(true),
+  error = ref("");
+onMounted(async () => {
+  try {
+    profile.value = await accountApi<Profile>("auth/session");
+  } catch (e) {
+    if ((e as Error).message !== "Sign in required")
+      error.value = "Cannot reach the Reader.";
+  } finally {
+    busy.value = false;
+  }
+  window.addEventListener("preference-error", () => {
+    error.value = "Preference could not be saved. Check the connection.";
+  });
+  if (profile.value) {
+    const check = async () => {
+      try {
+        const s = await accountApi<Profile>("auth/session");
+        if (
+          s.device !== profile.value?.device ||
+          s.admin !== profile.value?.admin
+        )
+          location.reload();
+      } catch {
+        error.value = "Could not verify your session.";
+      }
+    };
+    window.setInterval(check, 30000);
+    window.addEventListener("focus", check);
+  }
+});
+async function login() {
+  busy.value = true;
+  error.value = "";
+  try {
+    await accountApi("auth/login", {
+      username: name.value,
+      password: password.value,
+      remember: remember.value,
+    });
+    resetTabs();
+  } catch (e) {
+    error.value =
+      (e as Error).message === "Sign in required"
+        ? "Check your username and password."
+        : (e as Error).message;
+  } finally {
+    password.value = "";
+    busy.value = false;
+  }
+}
+</script>
+<template>
+  <template v-if="profile"
+    ><p v-if="error" role="alert">{{ error }}</p>
+    <AdminReview v-if="directory" /><App v-else
+  /></template>
+  <main v-else class="portal">
+    <form class="login grid gap-4" @submit.prevent="login">
+      <div class="flex items-center gap-3">
+        <Newspaper class="brand" /><strong>News Intelligence Reader</strong>
+      </div>
+      <small v-if="deployed">MINIFLUX · v3G.16</small
+      ><small v-else>OFFLINE REVIEW · v3G.12</small>
+      <h1>Sign in</h1>
+      <p v-if="deployed">Use your Miniflux username and password.</p>
+      <p v-else>
+        Use a synthetic account only. Miniflux is disconnected. Audio previews
+        are silent.
+      </p>
+      <label
+        >Username<input
+          v-model.trim="name"
+          required
+          :autocomplete="deployed ? 'username' : 'off'"
+          autocapitalize="none"
+          maxlength="128"
+      /></label>
+      <label
+        >Password<span class="secret"
+          ><input
+            v-model="password"
+            :type="visible ? 'text' : 'password'"
+            required
+            autocomplete="off"
+            maxlength="512" /><button
+            type="button"
+            :aria-label="visible ? 'Hide password' : 'Show password'"
+            @click="visible = !visible"
+          >
+            <EyeOff v-if="visible" /><Eye v-else /></button></span
+      ></label>
+      <label class="flex items-center gap-2"
+        ><input v-model="remember" type="checkbox" />Remember me for 30
+        days</label
+      >
+      <p v-if="error" role="alert">{{ error }}</p>
+      <button class="primary justify-center" :disabled="busy">Sign in</button>
+      <aside v-if="!deployed">
+        <ShieldCheck />
+        <div>
+          <b>Review accounts</b><br />alice · administrator<br />bob or charlie
+          · standard<br />Password for all · <code>reader-demo</code>
+        </div>
+      </aside>
+    </form>
+  </main>
+</template>
+<style scoped>
+.portal {
+  min-height: 100dvh;
+  display: grid;
+  align-items: center;
+  padding: 1rem;
+  background: radial-gradient(ellipse at top, #1b3044, transparent 65%);
+}
+.login {
+  width: 100%;
+  margin: 1rem auto;
+  border-radius: 18px;
+  box-shadow: 0 22px 80px #0003;
+  padding: clamp(20px, 5vw, 34px);
+}
+h1 {
+  font-size: 1.65rem;
+  font-weight: 650;
+  line-height: 1.15;
+}
+p,
+aside {
+  color: #bbcede;
+  font-size: 0.9rem;
+}
+small,
+code {
+  color: #8adccd;
+}
+input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+}
+.secret {
+  display: block;
+  position: relative;
+}
+.secret button {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.secret input {
+  padding-right: 46px;
+}
+aside {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+[role="alert"] {
+  color: #ffb798;
+}
+</style>

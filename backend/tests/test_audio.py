@@ -430,7 +430,10 @@ def test_synthetic_schedule_and_restart(monkeypatch, tmp_path):
         a = Audio(httpx.MockTransport(fake))
         s = a.preparation
         s.bind(m.mf.SampleReader(), lambda k: k == "active")
-        now = time.time()
+        # Both cycles must fall on the same local day for the daily cap.
+        from datetime import datetime
+
+        now = datetime.fromtimestamp(time.time()).replace(hour=12).timestamp()
         await s.cycle(now)
         assert not s.summary()["batches"]
         s.schedule(

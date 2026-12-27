@@ -1,5 +1,16 @@
 # News Intelligence Reader
 
+## Phase 3G complete · v3G.16
+
+[Open the Reader](http://127.0.0.1:8080/) and sign in with a Miniflux username and password. Only **dev** (administrator, ID 3) and **dev2** (standard, ID 4) are enabled. Use separate browser profiles for simultaneous accounts. The [verification and restart guide](docs/MULTI_USER_REVIEW.md#live-activation-and-recovery) covers the live deployment. Earlier single-user instructions below describe previous releases.
+
+- [x] **3G.1–3G.11** Reviewed the API contract and tested synthetic account access, role checks, private media, device controls and migration recovery.
+- [x] **3G.12** Completed four hours with 10 accounts, 30 sessions and 478 verification cycles.
+- [x] **3G.13** Owner approved the interface and workflow.
+- [x] **3G.14** Verified authentication, reader-app key provisioning, reuse and recovery.
+- [x] **3G.15** Verified administrator permissions and isolation with a second standard account.
+- [x] **3G.16** Activated both accounts on loopback and verified all 150 dev recordings, 111 translation versions and 22 activity records against the backup.
+
 ## Phase 3 completed · v3F.15
 
 [Open the local Reader](http://127.0.0.1:8080/). Live bilingual features remain limited to verified dev ID 3. See [verification results and the isolated review guide](docs/BILINGUAL_ACCEPTANCE.md).

@@ -40,7 +40,7 @@ class Batch(BaseModel):
 
 
 class Audio:
-    def __init__(self, transport=None, *, dev=False):
+    def __init__(self, transport=None, *, dev=False, folder=None):
         url = os.getenv("READER_KOKORO_BASE_URL", "http://127.0.0.1:8880")
         if (
             url != "http://127.0.0.1:8880"
@@ -59,8 +59,12 @@ class Audio:
             transport=transport,
             timeout=httpx.Timeout(self.timeout, connect=5),
         )
-        self.cache = Cache(history.database().parent, dev=dev)
-        self.zh = mandarin.Provider()
+        self.cache = Cache(
+            folder or history.database().parent, dev=dev, keep_active=folder is not None
+        )
+        self.zh = (
+            mandarin.Provider() if folder is None else mandarin.Provider(transport)
+        )
         self.jobs = {}
         self.pending = {}
         self.worker = Dispatcher()
@@ -290,7 +294,7 @@ def routes(current):
             free = None
         return {
             "api_version": capabilities()["api_version"],
-            "free_bytes": free,
+            "free_bytes": None if c.keep_active else free,
             "voice": c.p.voice,
             "mix": c.p.mix,
             "active_batches": c.db.execute(
@@ -336,6 +340,8 @@ def routes(current):
 
     @router.put("/audio/preferences")
     async def save(p: Preferences):
+        if current().cache.keep_active and p.gb > 10:
+            raise HTTPException(422, "Account limit is 10 GB")
         mandarin.validate(p)
         old = current().cache.p
         if (p.voice, p.mix) != (old.voice, old.mix):

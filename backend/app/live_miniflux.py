@@ -162,6 +162,7 @@ class IdentityError(Exception):
 class DevelopmentReader(ReadOnlyMiniflux):
     """One immutable development credential per process. No write transport."""
 
+    expected_name = "dev"
     account_id: int | None = None
 
     async def identify(self):
@@ -179,9 +180,9 @@ class DevelopmentReader(ReadOnlyMiniflux):
         if (
             type(account_id) is not int
             or account_id <= 0
-            or account.get("username") != "dev"
+            or account.get("username") != self.expected_name
             or self.account_id not in (None, account_id)
         ):
             raise IdentityError("Miniflux account mismatch")
         self.account_id = account_id
-        return {"account": "dev", "version": build["version"]}
+        return {"account": self.expected_name, "version": build["version"]}

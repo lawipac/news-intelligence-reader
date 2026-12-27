@@ -39,9 +39,10 @@ def payload(p, text):
 
 
 class Provider:
-    def __init__(self):
+    def __init__(self, transport=None):
         self.http = httpx.AsyncClient(
             base_url="http://127.0.0.1:8882",
+            transport=transport,
             trust_env=False,
             # Windows Proactor can raise WSAECONNRESET when an idle Studio
             # socket is reused after the server's keep-alive timeout.
@@ -50,6 +51,8 @@ class Provider:
         )
 
     def headers(self):
+        if getattr(self, "synthetic", False):
+            return {}
         key = Path(os.environ["READER_MANDARIN_KEY_FILE"]).read_text("ascii").strip()
         if not re.fullmatch(r"[a-zA-Z0-9_-]{32,128}", key):
             raise ValueError

@@ -1,3 +1,4 @@
+import { prefs } from "./account";
 import { computed, ref, onUnmounted } from "vue";
 import type { Inputs } from "./useNarration";
 export type Language = "en" | "zh";
@@ -52,7 +53,7 @@ export function unique(rows: Track[], limit: number) {
     .slice(0, limit);
 }
 export function useListeningQueue(p: Inputs) {
-  const savedMode = localStorage.getItem("reader.mode") as Mode;
+  const savedMode = prefs.getItem("reader.mode") as Mode;
   const mode = ref<Mode>(
     p.mandarin && Object.hasOwn(modes, savedMode) ? savedMode : "en",
   );

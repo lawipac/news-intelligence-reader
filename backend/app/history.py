@@ -17,6 +17,8 @@ def database():
 
 
 def scoped(scope):
+    if isinstance(scope, Path):
+        return scope / "activity.sqlite3", "mock", scope.name
     if scope is None:
         return database(), "mock", "owner"
     mode, account = scope

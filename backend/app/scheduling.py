@@ -108,7 +108,9 @@ class Scheduling:
                 return
             if self.read:
                 await self.fetch(key, self.source.identify)
-                if plan.persistent and self.source.account_id != 3:
+                if plan.persistent and self.source.account_id != getattr(
+                    self, "schedule_uid", 3
+                ):
                     raise HTTPException(403, "Invalid preparation account")
             if self.recover_schedule:
                 self.recover_schedule = False

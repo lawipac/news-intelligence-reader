@@ -107,7 +107,8 @@ def validate(data):
 
 
 class Cache:
-    def __init__(self, folder: Path, *, dev=False):
+    def __init__(self, folder: Path, *, dev=False, keep_active=False):
+        self.keep_active = keep_active
         self.folder = (
             folder / "audio" / ("news-lawipac-dev-3-v1" if dev else "sample-owner-v1")
         )
@@ -140,7 +141,8 @@ class Cache:
                 and not self.get(file.stem)
             ):
                 file.unlink(missing_ok=True)
-        self.prune()
+        if not keep_active:
+            self.prune()
 
     def save(self, p):
         with self.db:
@@ -267,6 +269,8 @@ class Cache:
             else "SELECT * FROM clips WHERE active=0"
         )
         for row in self.db.execute(sql).fetchall():
+            if not clear and row["active"] and self.keep_active:
+                continue
             if language and not row["signature"].startswith(language + ":"):
                 continue
             if (

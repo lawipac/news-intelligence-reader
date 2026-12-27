@@ -54,7 +54,11 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | Completed 3F.13 | Interface, workflow and listening review | Owner approved. |
 | Completed 3F.14 | Dev read-only verification | 110 articles, zero read or star changes. |
 | Completed 3F.15 | Phase 3 completed | v3F.15 active for dev ID 3. |
-| 4: intelligence | Read-only adapter to existing AI Worker output, relevance filters and summary view | Confirm whether worker is still active, API/export contract and data ownership; no worker changes without separate approval. |
+| 3G.1–3G.11 | [Synthetic multi-user integration](MULTI_USER_REVIEW.md), role inheritance, isolated media, fair scheduling, devices, read-only directory and migration rehearsal | Completed with synthetic accounts. |
+| 3G.12 | Four-hour multi-user endurance run | Passed 478 cycles and 2,390 media downloads across 30 synthetic sessions. |
+| 3G.13–3G.16 | Owner review, separately approved live account tests and activation | Complete. Owner accepted the workflow. Verified key recovery, roles and isolation and activated v3G.16 for dev and dev2 only. |
+| 3H | Subscription and account management | Pending separate approval. |
+| 4: intelligence | Personal archive, deduplication, topic grouping, research and historical reasoning | On hold. The owner confirmed no existing AI Worker. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |
 | 6: personal radio | PWA, background listening, offline audio, personalised daily broadcast | Confirm privacy, storage and platform limits; opt-in scheduling/cost; no public feed without explicit approval. |
 

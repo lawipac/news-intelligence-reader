@@ -307,7 +307,7 @@ defineExpose({ show, opened: () => dialog.value?.open });
       <button @click="dialog?.close()">Close</button>
     </header>
     <p>
-      {{ sample ? "Sample library" : "Dev library" }}
+      {{ sample ? "Sample library" : "Live library" }}
       <span v-if="data">
         · {{ (data.cache.bytes / 1e6).toFixed(1) }} MB of
         {{ data.cache.limit / 1e9 }} GB</span

@@ -56,8 +56,8 @@ def digest(value):
 
 
 class Translations:
-    def __init__(self, dev=False, worker=None, transport=None):
-        root = Path(
+    def __init__(self, dev=False, worker=None, transport=None, *, folder=None):
+        root = folder or Path(
             os.getenv("READER_DATA_DIR") or Path(__file__).resolve().parents[2] / "data"
         )
         folder = root / "translation" / ("dev-news-lawipac-3" if dev else "sample")
@@ -152,9 +152,13 @@ class Translations:
                 if not authorized():
                     raise HTTPException(403)
                 key = (
-                    Path(os.environ["READER_TRANSLATION_KEY_FILE"])
-                    .read_text("ascii")
-                    .strip()
+                    "x" * 40
+                    if getattr(self, "synthetic", False)
+                    else (
+                        Path(os.environ["READER_TRANSLATION_KEY_FILE"])
+                        .read_text("ascii")
+                        .strip()
+                    )
                 )
                 if len(key) < 32:
                     raise ValueError
@@ -236,6 +240,11 @@ class Translations:
                         result.glossary,
                     ]
                 )
+                if (
+                    hasattr(self, "max_bytes")
+                    and self.path.stat().st_size + 65536 > self.max_bytes
+                ):
+                    raise HTTPException(409, "Translation storage limit reached")
                 with self.db:
                     self.db.execute(
                         "UPDATE versions SET active=0 WHERE article=? AND source=?",

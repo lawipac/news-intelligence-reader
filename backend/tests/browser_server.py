@@ -47,9 +47,6 @@ if sys.argv[1:] == ["--endurance"]:
         for i in range(500)
     ]
 elif sys.argv[1:] in (["--queue"], ["--bilingual"]):
-    import io
-    import wave
-
     import httpx
 
     key = Path(directory.name) / "mock.key"
@@ -62,69 +59,7 @@ elif sys.argv[1:] in (["--queue"], ["--bilingual"]):
         READER_MANDARIN_KEY_FILE=str(key),
     )
     from app import main
-
-    def mock_voice(request):
-        path = request.url.path
-        if path.endswith("revision"):
-            return httpx.Response(200, json={"revision": "1" * 64})
-        if path == "/health":
-            return httpx.Response(
-                200,
-                json={
-                    "sample_rate": 24000,
-                    "device": "mock",
-                    "gpu": None,
-                    "voices": 1,
-                    "precision": "mock",
-                },
-            )
-        if path == "/v1/voices":
-            return httpx.Response(200, json={"voices": ["bf_emma"]})
-        if path == "/v1/translate":
-            return httpx.Response(
-                200,
-                json={
-                    "title": "清晨",
-                    "excerpt": "渡轮已到港。",
-                    "model": "Qwen3-8B",
-                    "policy": "test",
-                    "glossary": "a" * 64,
-                    "version": "b" * 64,
-                    "ms": 1,
-                    "validated": True,
-                    "target": "zh-Hans",
-                },
-            )
-        if request.url.port == 8881 and path == "/v1/health":
-            return httpx.Response(200, json={"api": 1, "ready": True})
-        if request.url.port == 8881 and path == "/v1/capabilities":
-            return httpx.Response(
-                200, json={"primary": "Qwen3-8B", "target": "zh-Hans"}
-            )
-        if path == "/v1/capabilities":
-            return httpx.Response(
-                200,
-                json={
-                    "voices": {
-                        "ko": ["zm_yunyang"],
-                        "17": ["Serena"],
-                        "06": ["Serena"],
-                    },
-                    "rate": 24000,
-                },
-            )
-        if path == "/v1/health":
-            return httpx.Response(200, json={"device": "mock"})
-        assert path in ("/v1/audio/speech", "/v1/synthesize")
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as f:
-            f.setparams((1, 2, 24000, 0, "NONE", ""))
-            f.writeframes(bytes([1]) + bytes(479999))
-        return httpx.Response(
-            200,
-            content=buf.getvalue(),
-            headers={"content-type": "audio/wav", "X-Narration-ID": "2" * 64},
-        )
+    from app.review_fixtures import mock_voice
 
     cls = main.audio.Audio
 

@@ -159,12 +159,9 @@ class Preparation(AssetWork, Scheduling):
         return row
 
     def capacity(self):
-        if (
-            self.db.execute(
-                "SELECT count(*) FROM batches WHERE state='running'"
-            ).fetchone()[0]
-            >= 2
-        ):
+        if self.db.execute(
+            "SELECT count(*) FROM batches WHERE state='running'"
+        ).fetchone()[0] >= getattr(self, "batch_limit", 2):
             raise HTTPException(409, "Pause a batch first")
 
     def enqueue_schedule(self, ids, key, plan):
@@ -440,11 +437,21 @@ def preparation_routes(current):
 
     @router.post("")
     async def create(request: Request, data: Selection):
-        return {"id": service().create(data, request.cookies["reader"])}
+        return {
+            "id": service().create(
+                data,
+                getattr(request.state, "session_hash", None)
+                or request.cookies["reader"],
+            )
+        }
 
     @router.put("/schedule")
     async def schedule(request: Request, data: Schedule):
-        service().schedule(data, request.cookies["reader"], time.time())
+        service().schedule(
+            data,
+            getattr(request.state, "session_hash", None) or request.cookies["reader"],
+            time.time(),
+        )
         return data
 
     @router.post("/readiness")
@@ -503,7 +510,11 @@ def preparation_routes(current):
         batch: str,
         action: Literal["pause", "cancel", "resume", "retry"],
     ):
-        service().control(batch, action, request.cookies["reader"])
+        service().control(
+            batch,
+            action,
+            getattr(request.state, "session_hash", None) or request.cookies["reader"],
+        )
         return {"ok": True}
 
     return router

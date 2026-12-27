@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { prefs, deviceHeaders, multi } from "./account";
+
 import { ref, onMounted, onUnmounted, computed } from "vue";
 type Rule = { word: string; sound: string; enabled: boolean };
 const index = ref(0),
@@ -7,9 +9,9 @@ const index = ref(0),
   pending = ref(false);
 const audio = ref<HTMLAudioElement>();
 const key = "sample.3f.pronunciation";
-const rules = ref<Rule[]>(JSON.parse(localStorage.getItem(key) || "[]"));
+const rules = ref<Rule[]>(JSON.parse(prefs.getItem(key) || "[]"));
 const ratings = ref<Record<number, string>>(
-  JSON.parse(localStorage.getItem(key + ".ratings") || "{}"),
+  JSON.parse(prefs.getItem(key + ".ratings") || "{}"),
 );
 const enabled = computed(() =>
   Object.fromEntries(
@@ -31,7 +33,7 @@ function stop() {
 onUnmounted(stop);
 onMounted(async () => {
   try {
-    const r = await fetch("/api/voice-review");
+    const r = await fetch("/api/voice-review", { headers: deviceHeaders() });
     if (r.ok) samples.value = await r.json();
   } catch {
     message.value = "Unable to load samples.";
@@ -58,10 +60,14 @@ async function play(preview: boolean) {
       preview
         ? {
             method: "POST",
-            headers: { "x-reader": "1", "content-type": "application/json" },
+            headers: {
+              "x-reader": "1",
+              ...deviceHeaders(),
+              "content-type": "application/json",
+            },
             body: JSON.stringify({ rules: enabled.value }),
           }
-        : {},
+        : { headers: deviceHeaders() },
     );
     if (!r.ok) throw Error();
     url = URL.createObjectURL(await r.blob());
@@ -78,12 +84,14 @@ async function play(preview: boolean) {
 }
 function save() {
   if (!valid()) return;
-  localStorage.setItem(key, JSON.stringify(rules.value));
-  message.value = "Saved for future previews in this browser.";
+  prefs.setItem(key, JSON.stringify(rules.value));
+  message.value = multi
+    ? "Preview rules saved for this account."
+    : "Saved for future previews in this browser.";
 }
 function rate(value: string) {
   ratings.value[index.value] = value;
-  localStorage.setItem(key + ".ratings", JSON.stringify(ratings.value));
+  prefs.setItem(key + ".ratings", JSON.stringify(ratings.value));
 }
 function download() {
   const link = document.createElement("a");
