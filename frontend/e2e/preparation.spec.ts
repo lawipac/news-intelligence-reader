@@ -23,8 +23,32 @@ test("bilingual preparation keeps playback idle, controls batches and saves sche
   await d
     .getByRole("combobox", { name: "Articles", exact: true })
     .selectOption("selected");
-  await d.locator(".choices input").nth(1).check();
+  // Earlier playback tests can prefetch the first few articles on this fixture server.
+  await d.locator(".choices input").nth(1).uncheck();
+  await d.locator(".choices input").nth(12).check();
   await expect(d.locator(".readiness")).toContainText("of 1 prepared");
+  await expect(d.getByText(/Inspect unavailable articles/)).toBeVisible();
+  await page.route("**/api/voice-review", (route) =>
+    route.fulfill({ json: [{ group: "Technology", text: "测试AI设备。" }] }),
+  );
+  await click("System status");
+  await d.getByText(/Pronunciation review/).click();
+  await click("Add exception");
+  await d.getByLabel("Phrase", { exact: true }).fill("AI");
+  await d.getByLabel("Say as", { exact: true }).fill("人工智能");
+  await click("Save preview rules");
+  await click("Good");
+  await expect(d.getByText(/Pronunciation review/)).toContainText("1 / 1");
+  await d.getByText(/Pronunciation review/).click();
+  await expect(
+    d.getByText(/Synthetic library · Miniflux disconnected/),
+  ).toBeVisible();
+  await expect(d.locator(".studio")).toHaveCount(3);
+  await expect(d.locator(".studio").first()).toContainText("Available");
+  const download = page.waitForEvent("download");
+  await click("Export diagnostics");
+  expect((await download).suggestedFilename()).toBe("reader-status.json");
+  await click("Overview");
   await click("Prepare missing");
   await expect(d).toContainText("Prepare · done");
   await expect(d).toContainText("Mandarin audio · 1 / 1");

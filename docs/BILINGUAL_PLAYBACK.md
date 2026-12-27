@@ -8,7 +8,9 @@ The following checks passed in the mocked Firefox bilingual suite. They apply to
 
 - [x] **v3E.14** Choose 中文 or EN and check the corresponding listening mode. Press B from EN to select 双语 and English → Mandarin.
 - [x] **v3E.15** Change the listening selector beside **Play All**. English selects EN and Mandarin selects 中文. Both bilingual orders select 双语 without reversing the requested order.
-- [x] Select Mandarin → English, then click 双语 again to return to English → Mandarin. Changing the display during playback lets the current track finish.
+- [x] Select Mandarin → English, then click 双语 again to return to English → Mandarin. Changing the display previously let the track finish. The updated controls below supersede this behavior.
+- [x] Change the global language during playback. The bar switches immediately at the same article. A different track starts at zero. A matching track keeps its position. Paused and stopped queues stay silent. An empty queue loads all matching articles at index zero, respecting order and limits.
+- [x] Close the bar with × to stop audio and clear the saved queue, just like Shift+X. Reloading must not offer that queue again. Use Stop to retain your position.
 
 ## Running the sample
 

@@ -1,0 +1,106 @@
+--- /dev/null
++++ b/dash_pause.py
+@@ -0,0 +1,34 @@
++"""Mandarin Kokoro, 24 kHz. Let the speaker breathe at a Chinese double dash."""
++import re
++
++import numpy as np
++
++DASH = re.compile(r"—(?:[ \t]*—)+")
++PAUSE = 8400  # 350 ms at normal playback speed
++
++
++def narrate(text, render):
++    if not DASH.search(text):
++        return render(text)
++    phrases = [part.strip() for part in DASH.split(text) if re.search(r"\w", part)]
++    if not phrases or len(phrases) > 24:
++        # Bound work even for punctuation-heavy feeds.
++        return render(DASH.sub("，", text))
++    pieces = []
++    trailing = 0
++    for index, phrase in enumerate(phrases):
++        wave = render(phrase)
++        speech = np.flatnonzero(np.abs(wave) > 0.003)
++        if speech.size:
++            # Trim only internal quiet edges. Keep 50 ms for soft consonants.
++            start = max(0, int(speech[0]) - 1200) if index else 0
++            end = int(speech[-1]) + 1201 if index + 1 < len(phrases) else len(wave)
++            wave = wave[start:end]
++            speech = speech - start
++        if pieces and speech.size:
++            extra = max(0, PAUSE - trailing - int(speech[0]))
++            if extra:
++                pieces.append(np.zeros(extra, dtype=wave.dtype))
++        pieces.append(wave)
++        trailing = len(wave) - int(speech[-1]) - 1 if speech.size else 0
++    return np.concatenate(pieces)
+--- /dev/null
++++ b/test_dash_pause.py
+@@ -0,0 +1,30 @@
++import numpy as np
++import pytest
++
++from dash_pause import PAUSE, narrate
++
++
++@pytest.mark.parametrize("dash", ["——", " — — ", "————"])
++def test_pause(dash):
++    calls = []
++
++    def render(phrase):
++        calls.append(phrase)
++        return np.pad(np.ones(300, dtype=np.float32), (600, 1200))
++
++    wave = narrate(f"测试AI{dash}下一句{dash}结束", render)
++    assert calls == ["测试AI", "下一句", "结束"]
++    assert wave.dtype == np.float32
++    assert (np.diff(np.flatnonzero(wave)) == PAUSE + 1).sum() == 2
++
++
++def test_other_punctuation():
++    wave = np.ones(200)
++    for sentence in ["原句。", "AI—新闻", "USB-C", "2025–2026"]:
++        assert narrate(sentence, lambda text: wave if sentence == text else None) is wave
++
++
++def test_edges_and_excess_padding():
++    wave = np.pad(np.ones(5), (5000, 5000))
++    assert len(narrate("——开头——", lambda _: wave)) == len(wave)
++    assert len(narrate("甲——乙", lambda _: wave)) == 10010 + PAUSE
+--- a/worker.py
++++ b/worker.py
+@@ -22,6 +22,7 @@
+     if free < {"17": 4900, "06": 3100, "ko": 1100}[m] * 2**20:
+         raise MemoryError("GPU busy")
+ if m == "ko":
++    from dash_pause import narrate
+     from mixed import mixed
+     from kokoro import KModel, KPipeline
+ 
+@@ -61,14 +62,17 @@
+         if device == "cuda":
+             torch.cuda.reset_peak_memory_stats()
+         if m == "ko":
+-            audio = np.concatenate(
+-                [
+-                    x.audio.cpu().numpy()
+-                    for x in pipe(
+-                        mixed(text), speed=speed, voice=root + "voices/" + voice + ".pt"
+-                    )
+-                ]
+-            )
++            def render(phrase):
++                return np.concatenate(
++                    [
++                        x.audio.cpu().numpy()
++                        for x in pipe(
++                            mixed(phrase), speed=speed, voice=root + "voices/" + voice + ".pt"
++                        )
++                    ]
++                )
++
++            audio = narrate(text, render)
+             sr = 24000
+         else:
+             waves, sr = pipe.generate_custom_voice(

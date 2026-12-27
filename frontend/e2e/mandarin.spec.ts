@@ -59,13 +59,15 @@ test("language gap pauses, mode changes finish the playing track and strict mode
   ]) {
     await mode.selectOption(value);
     await expect(page.getByTitle(title, { exact: true })).toHaveAttribute(
-      "aria-pressed", "true",
+      "aria-pressed",
+      "true",
     );
     await expect(mode).toHaveValue(value);
   }
   await page.getByTitle("Bilingual", { exact: true }).click();
   await expect(mode).toHaveValue("en-zh");
   await mode.selectOption("zh-en");
+  await page.keyboard.press("Shift+x");
   const label = page.locator(".language-tag");
   const article = page.locator("article").first();
   const audio = page.locator("audio[aria-label='Article narration']");
@@ -108,5 +110,66 @@ test("language gap pauses, mode changes finish the playing track and strict mode
   await page.unroute("**/api/mandarin/*/play");
   await page.getByLabel("Retry narration").click();
   await expect(article).toHaveAttribute("data-playing", "playing");
+  await page.keyboard.press("Shift+x");
+});
+
+test("language rebuilds the queue in place and closing clears the saved queue", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Owner password").fill("browser-fixture");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Sign in").click();
+  const mode = page.getByLabel("Listening mode", { exact: true });
+  await expect(mode).toBeVisible();
+  await page.keyboard.press("Shift+x");
+  await mode.selectOption("zh");
+  const bar = page.locator(".listen-bar");
+  await expect(bar).toContainText(
+    /1 \/ [2-9]\d* · stopped|1 \/ 1\d+ · stopped/,
+  );
+  await expect(page.locator("article[data-playing]")).toHaveCount(0);
+  await button("Next queued article").click();
+  const second = page.locator("article").nth(1);
+  await expect(second).toHaveAttribute("data-playing", "playing");
+  const title = await bar.locator("strong").innerText();
+  await mode.selectOption("en-zh");
+  await expect(bar.locator(".language-tag")).toHaveText("EN");
+  await expect(second).toHaveAttribute("data-playing", "playing");
+  await button("Pause playback").click();
+  await expect(second).toHaveAttribute("data-playing", "paused");
+  await mode.selectOption("zh-en");
+  await expect(bar.locator(".language-tag")).toHaveText("中文");
+  await expect(second).toHaveAttribute("data-playing", "paused");
+  await button("Resume playback").click();
+  await expect(second).toHaveAttribute("data-playing", "playing");
+  await button("Stop narration").click();
+  await mode.selectOption("en");
+  await expect(bar).toContainText("stopped");
+  await expect(bar.locator(".language-tag")).toHaveText("EN");
+  await expect(bar.locator("strong")).toHaveText(title);
+  await expect(bar).toContainText("2 /");
+  await button("Resume playback").click();
+  await expect(second).toHaveAttribute("data-playing", "playing");
+  const cleared = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/api/listening/session") &&
+      r.request().method() === "PUT" &&
+      r.request().postDataJSON().rows.length === 0,
+  );
+  await button("Close audio bar and clear queue").click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator("article[data-playing]")).toHaveCount(0);
+  expect((await cleared).ok()).toBeTruthy();
+  await page.reload();
+  await expect(mode).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  expect(
+    (await (await page.request.get("/api/listening/session")).json()).queue,
+  ).toBeNull();
+  await page.getByTitle("Simplified Chinese", { exact: true }).click();
+  await expect(bar).toContainText("1 /");
+  await expect(bar.locator(".language-tag")).toHaveText("中文");
   await page.keyboard.press("Shift+x");
 });

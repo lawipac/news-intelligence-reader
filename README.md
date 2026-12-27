@@ -1,6 +1,19 @@
 # News Intelligence Reader
 
-## Phase 3E completed · v3E.15
+## Phase 3 completed · v3F.15
+
+[Open the local Reader](http://127.0.0.1:8080/). Live bilingual features remain limited to verified dev ID 3. See [verification results and the isolated review guide](docs/BILINGUAL_ACCEPTANCE.md).
+
+- [x] **3F.1–3F.3** Reconciled bilingual controls, added on-demand service compatibility and sanitized diagnostics, and rechecked queue and language behavior.
+- [x] **3F.4–3F.6** Built 100 pronunciation examples and exception previews, expanded translation validation and verified recording preservation.
+- [x] **3F.7–3F.9** Added scoped failure inspection, missing-only retry, mobile checks and migration guidance.
+- [x] **3F.10–3F.11** Completed offline regressions before local inference and recorded synthetic benchmarks.
+- [x] **3F.12** Completed 14,401.97 seconds of preparation and Firefox playback with a midpoint restart and an injected connection failure.
+- [x] **3F.13** Owner approved the interface, workflow and listening quality.
+- [x] **3F.14** Verified all 110 dev articles with no read or starred changes.
+- [x] **3F.15** Activated diagnostics, pronunciation previews and the v3E.16 player improvements. **×** stops playback and clears the saved queue. **Stop** keeps your place.
+
+## Phase 3E completed · v3E.16
 
 [Open the dev Reader](http://127.0.0.1:8080/) and choose **Prepare** beside Play All. Overview, Batches and Schedule share one bilingual preparation coordinator. Only the verified dev account has the live capability. Unattended scheduling requires explicit opt-in.
 
@@ -17,6 +30,7 @@
 - [x] **3E.13** Activated v3E.13 on port 8080 for dev ID 3. All 143 existing recordings passed checksum comparison.
 - [x] **3E.14** Linked the display buttons and B shortcut to playback. EN selects English, 中文 selects Mandarin and 双语 selects English → Mandarin.
 - [x] **3E.15** Linked playback back to the display. Either bilingual order selects 双语 and preserves the chosen listening order.
+- [x] **3E.16** Language changes rebuild playback at the current article. With no queue, all articles start queued at index zero without autoplay. New Mandarin recordings pause at ——.
 
 See the [sample launcher, manual checklist and performance results](docs/BILINGUAL_PREPARATION.md).
 

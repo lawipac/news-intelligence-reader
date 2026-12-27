@@ -70,7 +70,13 @@ elif sys.argv[1:] in (["--queue"], ["--bilingual"]):
         if path == "/health":
             return httpx.Response(
                 200,
-                json={"device": "mock", "gpu": None, "voices": 1, "precision": "mock"},
+                json={
+                    "sample_rate": 24000,
+                    "device": "mock",
+                    "gpu": None,
+                    "voices": 1,
+                    "precision": "mock",
+                },
             )
         if path == "/v1/voices":
             return httpx.Response(200, json={"voices": ["bf_emma"]})
@@ -88,6 +94,12 @@ elif sys.argv[1:] in (["--queue"], ["--bilingual"]):
                     "validated": True,
                     "target": "zh-Hans",
                 },
+            )
+        if request.url.port == 8881 and path == "/v1/health":
+            return httpx.Response(200, json={"api": 1, "ready": True})
+        if request.url.port == 8881 and path == "/v1/capabilities":
+            return httpx.Response(
+                200, json={"primary": "Qwen3-8B", "target": "zh-Hans"}
             )
         if path == "/v1/capabilities":
             return httpx.Response(

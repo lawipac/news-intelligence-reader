@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { modes, tracks } from "./useListeningQueue";
 import PreparationManager from "./PreparationManager.vue";
-import { ref, watch, computed } from "vue";
+import { ref, watch } from "vue";
 import {
   Headphones,
   X,
@@ -21,6 +21,8 @@ const emit = defineEmits<{ prepared: [] }>();
 const managerRef = ref<InstanceType<typeof PreparationManager>>();
 const {
   q,
+  shown,
+  listeningMode,
   n,
   active,
   paused,
@@ -65,9 +67,7 @@ const dialog = ref<HTMLDialogElement>(),
   system = ref<System>(),
   voices = ref<string[]>([]);
 const problem = ref("");
-const shown = computed(
-  () => !!(q.rows.length || n.notice || q.warning || collecting.value),
-);
+
 watch(proposal, (v) => {
   if (v) choice.value?.showModal();
   else choice.value?.close();
@@ -238,6 +238,7 @@ async function clearCache(language = "") {
   }
 }
 defineExpose({
+  listeningMode,
   q,
   modes,
   languageStep,
@@ -490,7 +491,7 @@ defineExpose({
           <template v-if="mandarin">
             <h3>Listening</h3>
             <label
-              >Listening order<select v-model="q.mode">
+              >Listening order<select v-model="listeningMode">
                 <option
                   v-for="(label, mode) in modes"
                   :key="mode"
@@ -721,6 +722,14 @@ defineExpose({
         <span class="meta" v-if="q.current"
           >{{ q.index + 1 }} / {{ q.rows.length }} · {{ phase }}</span
         >
+        <button
+          class="close-player"
+          title="Close player and clear queue"
+          aria-label="Close audio bar and clear queue"
+          @click="clear"
+        >
+          <X />
+        </button>
       </div>
       <div
         class="listen-message"
@@ -956,6 +965,14 @@ body:has(.listen-bar) article {
   font-size: 13px;
   color: #a4cff9;
   flex-wrap: wrap;
+}
+.voice-info .close-player {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+  flex-shrink: 0;
 }
 .voice-info strong {
   white-space: nowrap;

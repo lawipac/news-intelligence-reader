@@ -1,0 +1,135 @@
+--- a/index.html
++++ b/index.html
+@@ -9,7 +9,9 @@
+ <details id="screen"><summary>Quick audition · 14 voices and 9 styles</summary><section><select id="audition" aria-label="Voice"></select><select id="example" aria-label="Example"><option value="0">1 · Technology</option><option value="11">12 · Finance</option><option value="31">32 · Pronunciation</option></select><button id="listen">▶ Listen</button><button id="advance">Next voice</button></section><small>Sample 1 is prepared for all standard voices. New clips may take a minute.</small></details><details id="settings"><summary>Voice selection & pronunciation</summary>
+ <p>Screen voices on samples 1, 12 and 32. Compare styles on the 1.7B model. Choose two finalists for the blind review.</p>
+ <section>First <select id="first"></select> Second <select id="second"></select></section>
+-<label>Pronunciation overrides · one phrase = spoken form per line<textarea id="lex" placeholder="重庆 = 崇庆"></textarea></label>
++<label>Pronunciation overrides · phrase = spoken form, prefix # to disable<textarea id="lex" placeholder="重庆 = 崇庆"></textarea></label>
++<label>Preview sentence<input id="trial" maxlength="180" value="研究小组正在测试AI助手。"></label>
++<button type="button" id="tryLex">Preview with zm_yunyang</button>
+ <button id="apply">Save and resume</button> <small>Existing clips stay unchanged until regenerated.</small></details>
+ <nav><button id="prev">←</button><label>Sample <input type="number" id="idx" min="1" max="40"></label> / 40 <button id="next">→</button><button id="resume">Next unrated</button><b id="progress"></b></nav>
+ <article id="story" lang="zh-Hans"><small id="cat"></small><h2 id="title"></h2><span id="body"></span></article>
+--- a/ui.js
++++ b/ui.js
+@@ -17,7 +17,7 @@
+  $('gpu').textContent='LOCAL · '+s.device.toUpperCase()+' · '+s.status
+  for(let k of ['first','second','audition'])options($(k),s.configs.map((_,c)=>c))
+  $('audition').value=p.a;$('first').value=p.a;$('second').value=p.b;$('rate').value=p.rate
+- $('lex').value=Object.entries(p.lex).map(x=>x.join(' = ')).join('\n')
++ $('lex').value=[...Object.entries(p.lex).map(x=>x.join(' = ')),...Object.entries(p.disabled||{}).map(x=>'# '+x.join(' = '))].join('\n')
+  $('login').hidden=true;$('desk').hidden=false
+  await resume()
+ }
+@@ -57,8 +57,8 @@
+ click('prev',()=>show(i-1));click('next',()=>show(i+1));click('resume',resume)
+ $('idx').onchange=guard(()=>show(Math.max(1,Math.min(40,Math.round(+$('idx').value)))-1))
+ click('apply',async()=>{
+- let lex=Object.fromEntries($('lex').value.split('\n').filter(x=>x.trim()).map(x=>{let a=x.split('=').map(t=>t.trim());if(a.length!==2)throw Error('Use phrase = pronunciation');return a}))
+- await api('prefs',{a:+$('first').value,b:+$('second').value,rate:+$('rate').value,lex});$('settings').open=false;await init()
++ const rules=readRules()
++ await api('prefs',{a:+$('first').value,b:+$('second').value,rate:+$('rate').value,...rules});$('settings').open=false;await init()
+ })
+ $('rate').onchange=async()=>{player.playbackRate=p.rate=+$('rate').value;try{await api('prefs',p)}catch(e){msg(e.message)}}
+ async function play(n,c,v,force,id){
+@@ -95,3 +95,25 @@
+ }
+ click('listen',()=>audition(false))
+ click('advance',()=>audition(true))
++
++function readRules(){
++ const lex=[],disabled=[],seen=new Set()
++ for(let line of $('lex').value.split('\n')){
++  line=line.trim()
++  if(!line)continue
++  const off=line.startsWith('#')
++  const pair=(off?line.slice(1):line).split('=').map(t=>t.trim())
++  if(pair.length!==2||!pair.every(Boolean)||seen.has(pair[0]))throw Error('Use a unique phrase = pronunciation on each line')
++  seen.add(pair[0])
++  ;(off?disabled:lex).push(pair)
++ }
++ return {lex:Object.fromEntries(lex),disabled:Object.fromEntries(disabled)}
++}
++click('tryLex',async()=>{
++ stop()
++ let data=await api('pronunciation-preview',{text:$('trial').value,lex:readRules().lex},true)
++ if(url)URL.revokeObjectURL(url)
++ player.src=url=URL.createObjectURL(data)
++ player.playbackRate=p.rate
++ await player.play()
++})
+--- a/studio.py
++++ b/studio.py
+@@ -126,6 +126,32 @@
+     lex: dict[str, str] = Field(default_factory=dict, max_length=60)
+ 
+ 
++    disabled: dict[str, str] = Field(default_factory=dict, max_length=60)
++
++
++class Trial(Strict):
++    text: str = Field(min_length=1, max_length=180)
++    lex: dict[str,str] = Field(default_factory=dict, max_length=60)
++
++
++@app.post("/pronunciation-preview")
++def trial(draft: Trial):
++    if any(not 0 < len(k.strip()) <= 32 or not 0 < len(v.strip()) <= 60 for k,v in draft.lex.items()):
++        raise HTTPException(422)
++    from corpus import normalize
++    try:
++        text=normalize(draft.text, draft.lex)
++        if len(text)>400:
++            raise ValueError
++        q=reader_api.Speech(input=text)
++        data=engine.render(None,None,text,reader=q)
++        return Response(data,media_type="audio/wav")
++    except (ValueError, ArithmeticError, IndexError, KeyError):
++        raise HTTPException(422) from None
++    except (RuntimeError,OSError,EOFError,TimeoutError):
++        raise HTTPException(503) from None
++
++
+ class Review(Strict):
+     scores: list[Annotated[int, Field(ge=0, le=5)]] = Field(
+         min_length=10, max_length=10
+@@ -162,6 +188,10 @@
+ 
+ @app.post("/prefs")
+ def prefs(p: Pref):
++    if p.disabled.keys() & p.lex.keys() or any(
++        not 0 < len(k.strip()) <= 32 or not 0 < len(v.strip()) <= 60 for k,v in p.disabled.items()
++    ):
++        raise HTTPException(422)
+     if p.a == p.b or any(
+         not 0 < len(k) <= 32 or not 0 < len(v) <= 60 for k, v in p.lex.items()
+     ):
+--- a/reader_api.py
++++ b/reader_api.py
+@@ -51,7 +51,7 @@
+ 
+     @api.get("/capabilities")
+     def capabilities():
+-        return {"voices": {"ko": ko, "17": voices, "06": voices}, "rate": 24000}
++        return {"english_phonemes": True, "voices": {"ko": ko, "17": voices, "06": voices}, "rate": 24000}
+ 
+     @api.get("/revision")
+     def revision():
+--- a/test_studio.py
++++ b/test_studio.py
+@@ -176,3 +176,14 @@
+ 
+ def configs_to_voices():
+     return [v for m, v, _ in configs if m == "ko"]
++
++def test_preview_preserves_prefs_and_audio():
++    before=client.get("/state").json()["prefs"]
++    files=set(st.engine.folder.iterdir())
++    draft={"text":"本次AI测试。","lex":{"AI":"人工智能"}}
++    assert client.post("/pronunciation-preview",json=draft).content[:4]==b"RIFF"
++    assert client.get("/state").json()["prefs"]==before
++    assert files==set(st.engine.folder.iterdir())
++    assert client.post("/pronunciation-preview",json={"text":"test"}).status_code==422
++    assert client.post("/prefs",json={**before,"disabled":{"AI":"人工智能"}}).is_success
++    assert client.get("/state").json()["prefs"]["disabled"]==draft["lex"]

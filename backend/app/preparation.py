@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from .asset_work import ASSETS, SCHEMA, AssetWork, Mode
 from .audio_cache import signature
 from .scheduling import Schedule, Scheduling
+from .studio_status import probe
 
 
 class Selection(BaseModel, extra="forbid"):
@@ -449,6 +450,43 @@ def preparation_routes(current):
     @router.post("/readiness")
     async def readiness(data: Selection):
         return await service().readiness(data.ids)
+
+    @router.get("/status")
+    async def status():
+        s = service()
+        if not s.translations:
+            raise HTTPException(404, "Bilingual preparation unavailable")
+        return await asyncio.gather(
+            *(
+                probe(k, s.a, s.translations)
+                for k in ("English", "Translation", "Mandarin")
+            )
+        )
+
+    @router.post("/report")
+    async def report(data: Selection):
+        s = service()
+        ids = list(dict.fromkeys(data.ids))
+        rows = await s.readiness(ids)
+        latest = {}
+        placeholders = ",".join("?" for _ in ids)
+        for stage in s.db.execute(
+            f"""SELECT article,asset,state FROM stages WHERE article IN ({placeholders})
+            ORDER BY rowid DESC""",
+            ids,
+        ):
+            latest.setdefault((stage["article"], stage["asset"]), stage["state"])
+        return [
+            dict(
+                row,
+                failed=[
+                    key
+                    for key in ASSETS["bilingual"]
+                    if not row[key] and latest.get((row["id"], key)) == "failed"
+                ],
+            )
+            for row in rows
+        ]
 
     @router.get("/{batch}/details")
     async def details(batch: str):

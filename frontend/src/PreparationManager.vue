@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from "vue";
+import StudioStatus from "./StudioStatus.vue";
 import type { Inputs } from "./useNarration";
 import type { Track } from "./useListeningQueue";
 const props = defineProps<
@@ -69,7 +70,7 @@ const dialog = ref<HTMLDialogElement>(),
   error = ref(""),
   busy = ref(false),
   device = ref("");
-const tabs = ["Overview", "Batches", "Schedule"];
+const tabs = ["Overview", "Batches", "Schedule", "System status"];
 const tab = ref("Overview"),
   mode = ref("bilingual"),
   replace = ref("both");
@@ -109,7 +110,32 @@ const details = ref<
     }[]
   >
 >({});
-const readiness = ref<Record<string, boolean>[]>([]);
+type Availability = Record<string, boolean | number | string[]> & {
+  id: number;
+  failed: string[];
+};
+const readiness = ref<Availability[]>([]);
+const breakdown = computed(() =>
+  keys[mode.value].map((key) => {
+    const available = readiness.value.filter((r) => r[key]).length;
+    const errors = readiness.value.filter((r) => r.failed.includes(key)).length;
+    return {
+      key,
+      available,
+      errors,
+      missing: readiness.value.length - available - errors,
+    };
+  }),
+);
+const incomplete = computed(() =>
+  readiness.value.filter((r) => keys[mode.value].some((k) => !r[k])),
+);
+const failed = computed(() =>
+  incomplete.value.filter((r) =>
+    r.failed.some((k) => keys[mode.value].includes(k)),
+  ),
+);
+const titles = ref(new Map<number, string>());
 const ready = computed(
   () =>
     readiness.value.filter((r) => keys[mode.value].every((k) => r[k])).length,
@@ -126,9 +152,10 @@ const categories = ref<{ id: number; title: string }[]>([]);
 let generation = 0;
 async function ids() {
   if (scope.value === "selected") return [...chosen.value];
-  return (
-    scope.value === "queue" ? props.queue : await props.collect(scope.value)
-  ).map((r) => r.id);
+  const tracks =
+    scope.value === "queue" ? props.queue : await props.collect(scope.value);
+  titles.value = new Map(tracks.map((t) => [t.id, t.title ?? ""]));
+  return tracks.map((r) => r.id);
 }
 async function inspect() {
   const token = ++generation;
@@ -138,10 +165,9 @@ async function inspect() {
   try {
     const selection = await ids();
     if (!selection.length) return;
-    const result = await props.api<Record<string, boolean>[]>(
-      "preparation/readiness",
-      { ids: selection },
-    );
+    const result = await props.api<Availability[]>("preparation/report", {
+      ids: selection,
+    });
     if (token === generation) readiness.value = result;
   } catch (e) {
     if (token === generation) error.value = (e as Error).message;
@@ -298,6 +324,12 @@ defineExpose({ show, opened: () => dialog.value?.open });
       </button>
     </nav>
     <p v-if="error" role="alert">{{ error }}</p>
+    <StudioStatus
+      v-if="tab === 'System status' && data"
+      :api="api"
+      :summary="data"
+      :sample="sample"
+    />
     <div v-if="tab === 'Overview'">
       <div class="filters">
         <label
@@ -330,17 +362,57 @@ defineExpose({ show, opened: () => dialog.value?.open });
       <template v-if="data?.bilingual">
         <div class="readiness">
           <strong>{{ ready }} of {{ readiness.length }} prepared</strong>
-          <span class="remaining"> {{ readiness.length - ready }} missing</span>
-          <div v-for="k in keys[mode]" :key="k" class="meter">
-            <span>{{ names[k] }}</span><progress
+          <span class="remaining">
+            {{ incomplete.length - failed.length }} missing ·
+            {{ failed.length }} failed</span
+          >
+          <div v-for="asset in breakdown" :key="asset.key" class="meter">
+            <span
+              >{{ names[asset.key]
+              }}<small v-if="asset.errors || asset.missing" class="counts"
+                >{{ asset.missing }} missing · {{ asset.errors }} failed</small
+              ></span
+            ><progress
               :max="readiness.length || 1"
-              :value="readiness.filter((r) => r[k]).length"
-            /><span
-              >{{ readiness.filter((r) => r[k]).length }} /
-              {{ readiness.length }}</span
-            >
+              :value="asset.available"
+            /><span>{{ asset.available }} / {{ readiness.length }}</span>
           </div>
         </div>
+        <details v-if="incomplete.length">
+          <summary>
+            Inspect unavailable articles ({{ incomplete.length }})
+          </summary>
+          <div class="choices">
+            <p v-for="row in incomplete" :key="row.id">
+              {{
+                titles.get(row.id) ||
+                items.find((i) => i.id === row.id)?.title ||
+                "Article " + row.id
+              }}
+              <br /><small>{{
+                keys[mode]
+                  .filter((k) => !row[k])
+                  .map(
+                    (k) =>
+                      names[k] +
+                      (row.failed.includes(k) ? " failed" : " missing"),
+                  )
+                  .join(" · ")
+              }}</small>
+            </p>
+          </div>
+          <button
+            v-if="failed.length"
+            :disabled="busy"
+            @click="
+              act(() =>
+                api('preparation', { ids: failed.map((r) => r.id), mode }),
+              )
+            "
+          >
+            Retry missing assets on failed articles
+          </button>
+        </details>
       </template>
       <p>
         Prepare missing keeps existing recordings and translations. Playback
@@ -606,6 +678,11 @@ defineExpose({ show, opened: () => dialog.value?.open });
   </dialog>
 </template>
 <style scoped>
+.counts {
+  display: block;
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
 .prep {
   border: 1px solid #394653;
   border-radius: 1rem;

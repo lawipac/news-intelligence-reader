@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 import sqlite3
 import time
 from hashlib import sha256
@@ -205,6 +206,16 @@ class Translations:
                         )
                 response.raise_for_status()
                 result = Result.model_validate(response.json())
+                combined = result.title + "\n" + result.excerpt
+                if not re.search("[一-鿿]", combined) or re.search(
+                    r'```|\{\s*"(?:title|excerpt)"\s*:|\]\s*\}\s*$',
+                    combined,
+                    re.MULTILINE,
+                ):
+                    raise HTTPException(
+                        422,
+                        "Invalid Chinese text or formatting. Retry or choose another model.",
+                    )
                 if (
                     result.model != requested
                     or bool(excerpt) != bool(result.excerpt.strip())

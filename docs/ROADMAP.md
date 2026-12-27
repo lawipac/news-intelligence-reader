@@ -47,6 +47,13 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3E.13 | Dev enablement and closure | Complete. v3E.13 active for dev ID 3. All 143 recordings preserved. |
 | 3E.14 | Display to playback | Complete. Display buttons and B select the listening mode. |
 | 3E.15 | Playback to display | Complete. Both bilingual orders select 双语. [Verification checklist](BILINGUAL_PLAYBACK.md#language-controls) |
+| Completed 3E.16 | Player close, queue language changes and Mandarin dash pauses | Included in v3F.15. |
+| Completed 3F.1–3F.9 | [Bilingual acceptance](BILINGUAL_ACCEPTANCE.md), diagnostics, recording safety and portability | Activated for dev ID 3. |
+| Completed 3F.10–3F.11 | Offline regression and local benchmarks | Passed with synthetic articles. |
+| Completed 3F.12 | Four-hour endurance | Passed 48 cycles with 104 recordings and 1,219 completed tracks. |
+| Completed 3F.13 | Interface, workflow and listening review | Owner approved. |
+| Completed 3F.14 | Dev read-only verification | 110 articles, zero read or star changes. |
+| Completed 3F.15 | Phase 3 completed | v3F.15 active for dev ID 3. |
 | 4: intelligence | Read-only adapter to existing AI Worker output, relevance filters and summary view | Confirm whether worker is still active, API/export contract and data ownership; no worker changes without separate approval. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |
 | 6: personal radio | PWA, background listening, offline audio, personalised daily broadcast | Confirm privacy, storage and platform limits; opt-in scheduling/cost; no public feed without explicit approval. |

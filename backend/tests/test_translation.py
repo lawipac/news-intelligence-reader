@@ -183,6 +183,9 @@ def test_isolation_dedup_failure_and_stale(enabled):
         "invalid structure",
         "expired",
         "gpu unavailable",
+        "English only",
+        "残留```json",
+        "文字 ] }",
     ],
 )
 def test_failed_regeneration_preserves_active_version(enabled, fault):
@@ -194,6 +197,8 @@ def test_failed_regeneration_preserves_active_version(enabled, fault):
             nonlocal allowed, calls
             calls += 1
             if calls == 2:
+                if fault in ("English only", "残留```json", "文字 ] }"):
+                    return httpx.Response(200,json=dict(response().json(),title=fault,excerpt="English"))
                 if fault == "expired":
                     allowed = False
                 if fault == "busy":

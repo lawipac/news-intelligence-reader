@@ -642,13 +642,24 @@ api.include_router(
     mandarin.routes(current_audio, translator, translation_auth, mandarin_enabled),
     dependencies=[Depends(authorize_audio)],
 )
+if (
+    type(source) is mf.SampleReader
+    and os.getenv("READER_SAMPLE_3F") == "true"
+    and mandarin_enabled()
+):
+    from .voice_review import routes as review_routes
+
+    api.include_router(review_routes(current_audio, root / ".tools" / "voice3f"))
 app.include_router(api)
 app.mount(
     "/",
     StaticFiles(
         directory=root
         / (
-            ".tools/dist3e"
+            ".tools/dist3f"
+            if type(source) is mf.SampleReader
+            and os.getenv("READER_SAMPLE_3F") == "true"
+            else ".tools/dist3e"
             if type(source) is mf.SampleReader
             and os.getenv("READER_SAMPLE_3E") == "true"
             else ".tools/dist3d"

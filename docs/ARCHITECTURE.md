@@ -15,7 +15,11 @@ An audio-enabled sample session or verified dev connection advertises API versio
 
 A single Reader process owns each audio directory. [Phase 2E preparation](PREPARATION.md) uses the same guarded audio service as direct playback. On restart it reconciles work against valid published files. A completely published batch is finished even if shutdown interrupted the final state update. Unfinished batches require explicit intervention.
 
-### Bilingual extension review only
+### Bilingual acceptance architecture
+
+See [Phase 3F](BILINGUAL_ACCEPTANCE.md) for the current independent provider boundaries, the dedicated AI machine migration design, session isolation and failure recovery. The earlier Phase 2 notes below describe the initial English-only contracts.
+
+### Phase 2 bilingual extension review
 
 The existing English keys include a language prefix, mode and article ID inside an account-specific directory. Preserve those keys unchanged. A future language needs its own namespace, voice preferences, provider identity and versioned translation metadata. The current queue uses unique article IDs. For paired narration, keep one row per article and represent language order and resume position within that row. Before adding another language, extend job deduplication, per-language status, storage protection, cancellation and recovery tests. The current English-only settings and queue schema do not implement bilingual playback. No translator, schema migration or second voice provider was added in Phase 2F.
 
