@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from "vue";
 import { ArrowLeft, RefreshCw, ShieldCheck } from "@lucide/vue";
-import { deployed, accountApi, profile } from "./account";
+import { deployed, navigate, accountApi, profile } from "./account";
 type Directory = {
   users: {
     id: number;
@@ -17,11 +17,14 @@ type Directory = {
 const data = ref<Directory>(),
   error = ref(""),
   busy = ref(false);
-async function refresh() {
+async function refresh(force = false) {
+  data.value = undefined;
   busy.value = true;
   error.value = "";
   try {
-    data.value = await accountApi<Directory>("admin/users");
+    data.value = await accountApi<Directory>(
+      "admin/users" + (force ? "?refresh=true" : ""),
+    );
   } catch (e) {
     data.value = undefined;
     error.value = (e as Error).message;
@@ -29,19 +32,18 @@ async function refresh() {
     busy.value = false;
   }
 }
-onMounted(refresh);
+onMounted(() => refresh());
 </script>
 
 <template>
   <header class="flex items-center gap-3">
     <ShieldCheck class="brand" />
-    <strong
-      >Administration
-      <small class="reader-version">{{
-        deployed ? "v3G.16" : "v3G.12"
-      }}</small></strong
-    >
-    <a class="ml-auto" href="/" aria-label="Back to Reader"
+    <strong>Administration <small class="reader-version">v3G.17</small></strong>
+    <a
+      class="ml-auto"
+      href="/"
+      @click="navigate($event, '/')"
+      aria-label="Back to Reader"
       ><ArrowLeft />Reader</a
     >
   </header>
@@ -50,7 +52,7 @@ onMounted(refresh);
     ><small v-else>OFFLINE REVIEW · READ ONLY</small>
     <div class="flex items-center gap-2">
       <h1>Users</h1>
-      <button class="badge ml-auto" :disabled="busy" @click="refresh">
+      <button class="badge ml-auto" :disabled="busy" @click="refresh(true)">
         <RefreshCw />Refresh
       </button>
     </div>

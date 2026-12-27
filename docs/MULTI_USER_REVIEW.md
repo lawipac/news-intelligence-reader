@@ -1,4 +1,4 @@
-# Phase 3G · Multi-user Reader · v3G.16
+# Phase 3G · Multi-user Reader · v3G.17
 
 The synthetic review on port 8093 runs separately from the [live Reader](#live-activation-and-recovery) on port 8080. It uses the existing reading and media components with a mock Miniflux 2.3.5 account service, disposable feed data, canned translations and silent 24 kHz WAVs. It never loads the Reader's .env. Only the local browser talks to a listening server. Provider requests use injected HTTPX mock transports. Do not enter real credentials.
 
@@ -42,7 +42,7 @@ Stop this foreground preview with Ctrl+C. Leave port 8080 and its data untouched
 
 ### Automated checks
 
-Stop the preview before the Firefox suite so the disposable server can bind to 8093. Use the environment variables above.
+The Firefox suite uses a disposable server on 8197, separate from the preview on 8093. Use the environment variables above.
 
 ~~~powershell
 Push-Location backend
@@ -54,6 +54,7 @@ Push-Location frontend
 npm.cmd run lint
 npm.cmd run typecheck
 npm.cmd run test:unit
+npm.cmd run build -- --mode multi --outDir ../.tools/dist317-test
 node_modules\.bin\playwright.cmd test --config playwright.multi.ts
 Pop-Location
 ~~~
@@ -88,17 +89,75 @@ The four-hour run on 27 December 2026 finished successfully in 14,400.22 seconds
 
 ### Restart the installed Reader
 
+Use the accounts build below for v3G.17. Keep the synthetic preview and automated checks separate from this listener.
+
 Keep the existing provider configuration and live interactive gates. The root .env selects READER_MULTI_ACCOUNTS=3:dev,4:dev2 and READER_ACCOUNT_SECRET_DIR pointing to a private absolute directory outside Git. The active configuration omits the old shared password hash and shared Miniflux token. The live adapter checks both account IDs and names. It uses bounded requests and serializes authentication per account. Only a fresh password login can provision a missing key. The administration directory is read-only.
 
 From the repository root with the listener stopped, use the locked backend environment and installed frontend dependencies.
 
 ```powershell
 Set-Location frontend
-npm.cmd run build -- --mode accounts --outDir ../.tools/dist316
+npm.cmd run build -- --mode accounts --outDir ../.tools/dist317
 Set-Location ../backend
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-access-log
 ```
 
-Check /api/health for version 3G.16 and synthetic false. Use the exact 127.0.0.1 host. Keep this installation loopback-only. It has no public TLS configuration.
+Check /api/health for version 3G.17 and synthetic false. Use the exact 127.0.0.1 host. Keep this installation loopback-only. It has no public TLS configuration.
 
-Dev uses its original local stores in place. Dev2 has a private workspace with separate history. Back up data/multi and the external secrets/master.v1 together with restricted access. Never replace a missing key with a new one for an existing registry. The activation backup under the protected Reader directory contains the previous .env, SQLite snapshots, recordings and comparison manifest. For rollback stop the listener, preserve the current data and key, restore the protected previous .env and restart with the retained single-user frontend/dist build. Restore data snapshots only if necessary after accounting for subsequent changes. Leave the multi-user registry intact. Subscription management and Phase 4 remain pending separate approval.
+Dev uses its original local stores in place. Dev2 has a private workspace with separate history. Back up data/multi and the external secrets/master.v1 together with restricted access. Never replace a missing key with a new one for an existing registry. The initial 3G.16 activation backup under the protected Reader directory contains the previous .env, SQLite snapshots, recordings and comparison manifest. For rollback to single-user mode from 3G.16, stop the listener, preserve the current data and key, restore the protected previous .env and restart with the retained single-user frontend/dist build. Restore data snapshots only if necessary after accounting for subsequent changes. Leave the multi-user registry intact. Subscription management and Phase 4 remain pending separate approval.
+
+## Offline performance review
+
+Phase 3G.17.1–6 used seven new temporary registries per build. Each synthetic upstream request incurred 100 ms of artificial delay. The ASGI harness timed local HTTP requests through the production account adapter with injected mock transports and sockets blocked. The baseline was cbc1078. Times are medians in milliseconds. The final column shows the slowest candidate run of seven.
+
+| Operation | Upstream calls before → after | v3G.16 | v3G.17 | Candidate max |
+| --- | --- | ---: | ---: | ---: |
+| First authentication including provisioning | 4 → 4 | 450.8 | 451.9 | 459.3 |
+| First login through connection readiness | 6 → 5 | 672.6 | 568.1 | 569.7 |
+| Returning authentication | 2 → 2 | 214.7 | 214.2 | 219.9 |
+| Returning login through connection readiness | 4 → 2 | 435.2 | 216.6 | 222.4 |
+| Open Administration from Reader | 4 → 3 | 419.3 | 208.4 | 210.5 |
+| Repeat within 30 seconds | 4 → 1 | 419.6 | 107.8 | 110.0 |
+| Manual directory refresh | 3 → 3 | 311.3 | 208.6 | 211.4 |
+| Local session check | 0 → 0 | 1.3 | 1.5 | 3.3 |
+
+Login totals include authentication, one session check and the connection endpoint. They exclude article loading, browser rendering, real password hashing, DNS, TCP and TLS. Mock timings cannot establish the actual key creation cost or the connection pool benefit. The administrative comparison models the old document navigation and the new in-app route. Direct URL access still checks the role before serving HTML.
+
+The Reader verifies keys before granting access. It reuses unchanged encrypted credentials and session identity. The connection view caches a validated build for one hour per account. Manual refresh checks identity and version. Write and unattended verification retain their own checks. The bounded account connection pool strips cookies. Account-specific article clients stay separate.
+
+The initial candidate checked administrator status afresh before using cached user details and fetched the two permitted identities concurrently on a miss. Storage totals expire after 15 seconds. Device counts remain current. Refresh bypasses both caches. Administration preserves the mounted player, reading position and browser history. Login and administration show pending states. Successful account responses include Server-Timing durations with fixed names and no credentials.
+
+To reproduce the candidate measurements from backend, run `.venv\Scripts\python.exe -m pytest tests/bench_accounts.py --disable-socket -p no:cacheprovider -q -s`. The benchmark runs separately from the standard offline test suite. The existing Reader and its credentials are unnecessary. The live follow-up is below.
+
+Offline validation passed 213 backend tests with sockets disabled, 12 frontend unit tests, seven multi-user Firefox scenarios and 24 legacy Firefox scenarios. Ruff, ESLint, TypeScript and all three builds passed. The existing Starlette TestClient deprecation warning remains.
+
+## Connection fallback and live benchmarks
+
+3G.17.7 uncovered a 4,052 ms first Administration request. A trace showed that the second parallel user lookup opened another connection, spending 4,004 ms in TCP setup. Diagnostics on the configured HTTPS hostname returned IPv6 first. DNS took 5.8 ms, IPv6 TCP timed out at 4,004 ms, IPv4 TCP succeeded in 0.6 ms and verified TLS took 8.4 ms. The underlying IPv6 reachability issue remains outside this change.
+
+3G.17.7A uses HTTPX's asynchronous AnyIO transport with a persistent account pool and a 250 ms stagger between address attempts. Only connection attempts race. Authentication headers are request-specific, cookies are stripped and TLS retains the original hostname. The version check reuses the pool. The two-account directory takes the administrator identity from its fresh role check and requests only the other allowed user. No additional connection was needed during the measured directory load.
+
+Before the live rerun, 214 backend tests passed with external sockets disabled, including simulated IPv6 delay and cancellation. Ruff and the offline dependency lock check passed. Seven simulated runs with 100 ms per upstream request gave median directory times of 206.4 ms on first open and 105.9 ms on repeat.
+
+| Live operation in milliseconds | v3G.16 rerun | Corrected candidate |
+| --- | ---: | ---: |
+| First dev key recovery through connection readiness | 4501.9 | 467.4 |
+| First Administration open after login | 68.7 | 16.0 |
+| Repeat Administration | 23.7 | 9.6 |
+| Manual refresh | 13.8 | 13.2 |
+| Returning dev login through connection readiness | 75.7 | 66.8 |
+| dev2 recovery with warm account pool | 463.1 | 186.9 |
+| Returning dev2 login through connection readiness | 75.7 | 68.8 |
+
+Cold operations are single observations. Repeated operations are medians of three. The candidate's first TCP connection took 254.8 ms and TLS took 5.6 ms. The in-process Reader harness used real Miniflux responses and temporary isolated workspaces. It excludes browser rendering and article loading. Both accounts recovered their original reader-app key and both administrator routes denied dev2. The rerun allowed 96 upstream GETs and no writes. New key creation was not exercised. Temporary sessions and workspaces were removed. Network settings and the running service were left unchanged. These benchmarks preceded activation.
+
+## Activation checks
+
+Phase 3G.17.8 completed on loopback port 8080. The served JavaScript bundle and health endpoint both identified v3G.17. All three existing preparation batches were complete before the restart.
+
+- [x] Both accounts passed login, connection, session, category, count, article and audio cache checks. Dev saw 113 articles and 148 recordings. Dev2 saw zero of each.
+- [x] Dev received 200 for the administrator page and directory. The directory contained only dev and dev2. Dev2 received 403 for both routes. A mismatched device received 401. Both verification sessions were invalid after logout.
+- [x] A protected backup was taken immediately before switching. After verification, configuration, master key, account IDs, workspace mappings, encrypted credentials, account settings, 148 WAVs and clip rows, 113 translation versions, 22 activity rows, one listening state and one schedule configuration matched. SQLite integrity checks passed.
+- [x] The single activation samples from login through connection readiness took 337.7 ms for dev on the first connection and 63.8 ms for dev2 with a warm pool. The dev directory API took 10.5 ms cached and 11.6 ms on manual refresh. These checks exclude browser rendering. No article mutations or key creation were requested.
+
+For a v3G.17 rollback, stop the listener and preserve the current data and external key. Use the v3G.16 code at cbc1078 with its matching dist316 accounts build and existing multi-user configuration. No schema downgrade is needed. The protected backup317 snapshot is for recovery only. Avoid overwriting subsequent user activity.

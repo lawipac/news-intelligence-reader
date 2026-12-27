@@ -140,3 +140,123 @@ async def test_live_routing(tmp_path, monkeypatch):
         assert (await c.get("/api/entries")).status_code == 401
         assert (await login("dev")).is_success
         assert (await c.get("/api/entries")).is_success
+
+
+@pytest.mark.anyio
+async def test_account_latency_guards(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setenv("READER_DATA_DIR", str(tmp_path))
+    server = Server()
+    calls = []
+
+    def handle(request):
+        assert "cookie" not in request.headers
+        path = request.url.path
+        calls.append(path)
+        assert path != "/v1/users/dev"
+        result = server(request)
+        result.headers["set-cookie"] = "upstream=ignored; Path=/"
+        return result
+
+    transport = httpx.MockTransport(handle)
+    root = tmp_path / "multi"
+    registry = LiveAccounts(root, tmp_path / "keys", transport)
+    registry.test_transport = transport
+    registry.media_transport = httpx.MockTransport(mock_voice)
+    now = time.time()
+    registry.clock = lambda: now
+    app = create(root, registry=registry)
+    origin = "http://127.0.0.1:8080"
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url=origin,
+            headers={"origin": origin, "x-reader": "1"},
+        ) as c,
+    ):
+
+        async def login():
+            calls.clear()
+            r = await c.post(
+                "/api/auth/login",
+                json={"username": "dev", "password": "sample", "remember": False},
+            )
+            c.headers["x-reader-device"] = r.raise_for_status().json()["device"]
+            return r.headers["server-timing"]
+
+        timing = await login()
+        assert calls == ["/v1/me", "/v1/api-keys", "/v1/api-keys", "/v1/me"]
+        assert (
+            "key_create;dur=" in timing
+            and "sample" not in timing
+            and "example" not in timing
+        )
+        encrypted = registry.row(3)["ciphertext"]
+        assert "key_create" not in await login()
+        assert (
+            calls == ["/v1/me", "/v1/me"] and encrypted == registry.row(3)["ciphertext"]
+        )
+        calls.clear()
+        for suffix in ("", "", "?refresh=true"):
+            assert (await c.get("/api/connection" + suffix)).is_success
+        assert calls == ["/v1/version", "/v1/me", "/v1/version"]
+        url = "/api/admin/users"
+        for suffix, count in [("", 2), ("", 1), ("?refresh=true", 2)]:
+            calls.clear()
+            response = await c.get(url + suffix)
+            assert response.is_success and len(calls) == count and calls[0] == "/v1/me"
+            assert all("token" not in user for user in response.json()["users"])
+        now += 31
+        calls.clear()
+        assert (await c.get(url)).is_success and len(calls) == 2
+        server.roles[3] = False
+        assert (await c.get(url)).status_code == 403 and not registry.directory_cache
+        assert (await c.get("/admin")).status_code == 403
+        del server.keys[3]
+        assert (await c.get(url)).status_code == 401
+        assert (await c.get("/api/auth/session")).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_dual_stack_account_transport(tmp_path, monkeypatch):
+    """Exercise the real pool through address selection, stopping before TLS."""
+    import asyncio
+    import socket
+    import time
+
+    from anyio.lowlevel import get_async_backend
+    from fastapi import HTTPException
+
+    backend = get_async_backend()
+    attempts = []
+    cancelled = []
+
+    async def resolve(*args, **kwargs):
+        return [
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::1", 443, 0, 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443)),
+        ]
+
+    async def connect(host, port, *args, **kwargs):
+        attempts.append((host, time.monotonic()))
+        if ":" in host:
+            try:
+                await asyncio.sleep(5)
+            finally:
+                cancelled.append(host)
+        raise OSError("synthetic refusal")
+
+    monkeypatch.setattr(backend, "getaddrinfo", staticmethod(resolve))
+    monkeypatch.setattr(backend, "connect_tcp", staticmethod(connect))
+    registry = LiveAccounts(tmp_path / "mock", tmp_path / "keys")
+    try:
+        with pytest.raises(HTTPException) as err:
+            await asyncio.to_thread(registry.call, "me", None, "sample")
+        assert err.value.status_code == 503
+        assert [a[0] for a in attempts] == ["2001:db8::1", "192.0.2.1"]
+        assert 0.15 < attempts[1][1] - attempts[0][1] < 1.5
+        assert cancelled == ["2001:db8::1"]
+    finally:
+        registry.close()

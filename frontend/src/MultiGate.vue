@@ -1,9 +1,24 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, onMounted, nextTick } from "vue";
 import { Newspaper, Eye, EyeOff, ShieldCheck } from "@lucide/vue";
 import App from "./App.vue";
 import AdminReview from "./AdminReview.vue";
-const directory = location.pathname === "/admin";
+const directory = ref(location.pathname === "/admin");
+const readerMounted = ref(!directory.value);
+let readerScroll = 0;
+history.scrollRestoration = "manual";
+async function route() {
+  const admin = location.pathname === "/admin";
+  if (admin === directory.value) return;
+  if (admin) readerScroll = window.scrollY;
+  else readerMounted.value = true;
+  directory.value = admin;
+  await nextTick();
+  window.scrollTo(0, admin ? 0 : readerScroll);
+}
+window.addEventListener("reader-route", route);
+window.addEventListener("popstate", route);
+const signingIn = ref(false);
 import {
   deployed,
   accountApi,
@@ -47,6 +62,8 @@ onMounted(async () => {
   }
 });
 async function login() {
+  if (busy.value) return;
+  signingIn.value = true;
   busy.value = true;
   error.value = "";
   try {
@@ -63,6 +80,7 @@ async function login() {
         : (e as Error).message;
   } finally {
     password.value = "";
+    signingIn.value = false;
     busy.value = false;
   }
 }
@@ -70,15 +88,17 @@ async function login() {
 <template>
   <template v-if="profile"
     ><p v-if="error" role="alert">{{ error }}</p>
-    <AdminReview v-if="directory" /><App v-else
-  /></template>
+    <AdminReview v-if="directory" />
+    <div v-if="readerMounted" :hidden="directory" class="reader-content">
+      <App /></div
+  ></template>
   <main v-else class="portal">
     <form class="login grid gap-4" @submit.prevent="login">
       <div class="flex items-center gap-3">
         <Newspaper class="brand" /><strong>News Intelligence Reader</strong>
       </div>
-      <small v-if="deployed">MINIFLUX · v3G.16</small
-      ><small v-else>OFFLINE REVIEW · v3G.12</small>
+      <small v-if="deployed">MINIFLUX · v3G.17</small
+      ><small v-else>OFFLINE REVIEW · v3G.17</small>
       <h1>Sign in</h1>
       <p v-if="deployed">Use your Miniflux username and password.</p>
       <p v-else>
@@ -112,6 +132,13 @@ async function login() {
         days</label
       >
       <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="busy" role="status">
+        {{
+          signingIn
+            ? "Signing in and verifying Reader access…"
+            : "Checking session…"
+        }}
+      </p>
       <button class="primary justify-center" :disabled="busy">Sign in</button>
       <aside v-if="!deployed">
         <ShieldCheck />
@@ -124,6 +151,9 @@ async function login() {
   </main>
 </template>
 <style scoped>
+.reader-content:not([hidden]) {
+  display: contents;
+}
 .portal {
   min-height: 100dvh;
   display: grid;

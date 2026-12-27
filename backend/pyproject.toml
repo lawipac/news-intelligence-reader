@@ -2,7 +2,7 @@
 name="news-reader"
 version="0.1.0"
 requires-python=">=3.12"
-dependencies=["fastapi","uvicorn","httpx","beautifulsoup4","argon2-cffi","python-dotenv","cryptography==49.0.0"]
+dependencies=["anyio","fastapi","uvicorn","httpx","beautifulsoup4","argon2-cffi","python-dotenv","cryptography==49.0.0"]
 [dependency-groups]
 dev=["pytest","ruff","pytest-socket"]
 [tool.pytest.ini_options]

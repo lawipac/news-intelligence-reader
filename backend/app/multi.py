@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, TypeAdapter, ValidationError
 
 from . import audio, entry_service, listening, mandarin, translation, voice_review
+from .account_timing import measure, metrics
 from .accounts import Accounts, Login, digest
 from .live_miniflux import IdentityError
 from .review_fixtures import Fixture
@@ -73,7 +74,7 @@ def create(root, allow=None, clock=time.time, *, registry=None):
     live = registry is not None
     host = "127.0.0.1:8080" if live else HOST
     cookie = "reader316" if live else COOKIE
-    dist = DIST.parent / "dist316" if live else DIST
+    dist = DIST.parent / "dist317" if live else DIST
     fixture = None
     if live:
         allow = registry.allow
@@ -89,6 +90,7 @@ def create(root, allow=None, clock=time.time, *, registry=None):
     lane = Lane()
     spaces = {}
     attempts = deque()
+    storage = {}
 
     def workspace(row):
         uid = row["uid"]
@@ -163,7 +165,23 @@ def create(root, allow=None, clock=time.time, *, registry=None):
             )
         ):
             return Response(status_code=403)
-        res = await call_next(req)
+        if req.url.path in {
+            "/api/auth/login",
+            "/api/admin/users",
+            "/api/connection",
+            "/api/auth/session",
+        }:
+            values = []
+            marker = metrics.set(values)
+            try:
+                with measure("total"):
+                    res = await call_next(req)
+                if res.status_code == 200:
+                    res.headers["Server-Timing"] = ", ".join(values)
+            finally:
+                metrics.reset(marker)
+        else:
+            res = await call_next(req)
         res.headers.update(
             {
                 "Cache-Control": "no-store",
@@ -188,7 +206,7 @@ def create(root, allow=None, clock=time.time, *, registry=None):
 
     @app.get("/api/health")
     async def health():
-        return {"synthetic": not live, "version": "3G.16" if live else "3G.12"}
+        return {"synthetic": not live, "version": "3G.17"}
 
     def profile(s):
         return dict(
@@ -245,8 +263,11 @@ def create(root, allow=None, clock=time.time, *, registry=None):
         return profile(registry.session(raw))
 
     async def require(request: Request):
-        s = await lookup(request.cookies.get(cookie, ""))
         path = request.url.path
+        verify_now = (
+            path == "/api/connection" and request.query_params.get("refresh") == "true"
+        )
+        s = await lookup(request.cookies.get(cookie, ""), fresh=verify_now)
         media = (
             request.method == "GET"
             and path.startswith("/api/audio/")
@@ -338,26 +359,31 @@ def create(root, allow=None, clock=time.time, *, registry=None):
         return {}
 
     @api.get("/admin/users")
-    async def admin():
+    async def admin(refresh: bool = False):
         uid = context.get().uid
         users = (
-            await registry.locked(uid, registry.directory, uid)
+            await registry.locked(uid, registry.directory, uid, refresh)
             if live
             else registry.directory(uid)
         )
+        if refresh or uid not in storage or clock() >= storage[uid][0]:
+            storage[uid] = (
+                clock() + 15,
+                sum(w.audio.cache.stats()["bytes"] for w in spaces.values()),
+            )
         return {
             "users": users,
             "waiting": len(lane.waiting),
             "busy": lane.busy,
-            "bytes": sum(w.audio.cache.stats()["bytes"] for w in spaces.values()),
+            "bytes": storage[uid][1],
         }
 
     @api.get("/connection")
-    async def connection(request: Request):
+    async def connection(request: Request, refresh: bool = False):
         w = context.get()
         if not live:
             raise HTTPException(404)
-        return {**profile(request.state.user), **await w.writer.identify()}
+        return {**profile(request.state.user), **await w.source.connection(refresh)}
 
     @api.get("/entries/{entry_id}/activity")
     async def activity(entry_id: int):

@@ -165,8 +165,11 @@ class DevelopmentReader(ReadOnlyMiniflux):
     expected_name = "dev"
     account_id: int | None = None
 
-    async def identify(self):
-        build = await self.get("version")
+    async def verified_build(self):
+        return self.validate_build(await self.get("version"))
+
+    @staticmethod
+    def validate_build(build):
         commit = build.get("commit") if isinstance(build, dict) else None
         if (
             not isinstance(commit, str)
@@ -175,6 +178,10 @@ class DevelopmentReader(ReadOnlyMiniflux):
             or build.get("version") != "2.3.5"
         ):
             raise IdentityError("Unsupported Miniflux version")
+        return build
+
+    async def identify(self):
+        build = await self.verified_build()
         account = await self.get("me")
         account_id = account.get("id") if isinstance(account, dict) else None
         if (

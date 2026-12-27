@@ -5,11 +5,14 @@ import json
 import os
 import time
 from collections import defaultdict
+from contextlib import ExitStack
 from pathlib import Path
 
 import httpx
+from anyio.from_thread import start_blocking_portal
 from fastapi import HTTPException
 
+from .account_timing import measure
 from .accounts import APP, Accounts, identity, vault
 from .config import Endpoint
 from .live_miniflux import DevelopmentReader, IdentityError
@@ -40,7 +43,15 @@ class LiveAccounts(Accounts):
         ).is_file():
             raise RuntimeError("Restore the Reader key before starting")
         self.vault = vault(secret_root)
-        self.client = httpx.Client(
+        self.directory_cache = {}
+        # Keep the synchronous registry API and one long-lived AnyIO pool.
+        # Only TCP handshakes race. HTTP requests (including key creation)
+        # are issued once, with the original hostname for TLS and SNI.
+        self.client = httpx.AsyncClient(
+            limits=httpx.Limits(
+                max_connections=8, max_keepalive_connections=4, keepalive_expiry=60
+            ),
+            event_hooks={"request": [DevelopmentReader._strip_cookies]},
             base_url=ORIGIN + "/v1/",
             transport=transport,
             trust_env=False,
@@ -49,14 +60,35 @@ class LiveAccounts(Accounts):
         )
         self._open_store(root / "accounts.sqlite", threaded=True)
 
+        with ExitStack() as stack:
+            stack.callback(self.db.close)
+            self.portal = stack.enter_context(start_blocking_portal())
+            stack.callback(self.portal.call, self.client.aclose)
+            self.resources = stack.pop_all()
+
+    def close(self):
+        self.resources.close()
+
     def call(self, path, auth=None, token=None, body=None):
-        if path not in {"me", "api-keys", "users/dev", "users/dev2"} or (
+        if path == "me":
+            stage = "password" if auth else "identity"
+        elif path == "version":
+            stage = "build"
+        elif path == "api-keys":
+            stage = "key_create" if body else "key_inventory"
+        else:
+            stage = "directory_user"
+        with measure(stage):
+            return self.portal.call(self._call, path, auth, token, body)
+
+    async def _call(self, path, auth, token, body):
+        if path not in {"me", "version", "api-keys", "users/dev", "users/dev2"} or (
             body is not None
             and (path != "api-keys" or body != {"description": APP} or not auth)
         ):
             raise HTTPException(403, "Operation disabled")
         try:
-            with self.client.stream(
+            async with self.client.stream(
                 "GET" if body is None else "POST",
                 path,
                 auth=auth,
@@ -75,7 +107,7 @@ class LiveAccounts(Accounts):
                 if r.status_code != (201 if body else 200):
                     raise HTTPException(502, "Account request failed")
                 buf = bytearray()
-                for chunk in r.iter_bytes():
+                async for chunk in r.aiter_bytes():
                     if len(buf) + len(chunk) > 1000000:
                         raise HTTPException(502, "Oversized account response")
                     buf.extend(chunk)
@@ -109,18 +141,44 @@ class LiveAccounts(Accounts):
             raise HTTPException(403, "Account is not enabled for this Reader")
         return await self.locked(uid, self.login, data)
 
-    def directory(self, uid):
+    def revoke(self, uid):
+        self.directory_cache.pop(uid, None)
+        super().revoke(uid)
+
+    def directory(self, uid, force=False):
         row = self.refresh(uid, True)
         if not row["admin"]:
+            self.directory_cache.pop(uid, None)
             raise HTTPException(403, "Administrator required")
+        cached = self.directory_cache.get(uid)
+        if force or not cached or self.clock() >= cached[0] or cached[1] != row["kid"]:
+            self.directory_cache.pop(uid, None)
+            token = self.secret(row)
+            with measure("directory_fetch"):
+                # /me just returned the administrator fields used by the
+                # directory. Only the other allowlisted account needs a GET.
+                identities = []
+                for i, name in NAMES.items():
+                    if i == uid:
+                        info = {
+                            "id": uid,
+                            "username": row["username"],
+                            "is_admin": True,
+                        }
+                    else:
+                        info = self.call("users/" + name, token=token)
+                    if info is None:
+                        continue
+                    user = checked(info)
+                    if user["id"] != i:
+                        raise HTTPException(403, "Account mismatch")
+                    identities.append(user)
+            self.directory_cache[uid] = (self.clock() + 30, row["kid"], identities)
+        else:
+            identities = cached[2]
         users = []
-        for i, name in NAMES.items():
-            info = self.call("users/" + name, token=self.secret(row))
-            if info is None:
-                continue
-            user = checked(info)
-            if user["id"] != i:
-                raise HTTPException(403, "Account mismatch")
+        for user in identities:
+            i = user["id"]
             users.append(
                 user
                 | {
@@ -140,6 +198,31 @@ class AccountReader(DevelopmentReader):
         self.account_id = row["uid"]
         self.expected_name = NAMES[self.account_id]
         super().__init__(Endpoint(ORIGIN, registry.secret(row)), transport)
+
+        self.build_until = 0
+        self.build_lock = asyncio.Lock()
+
+    async def connection(self, force=False):
+        # Session lookup already verified the account and immutable key.
+        # Keep write and unattended identity checks on their separate paths.
+        async with self.build_lock:
+            if force or time.monotonic() >= self.build_until:
+                self.build_until = 0
+                with measure("version"):
+                    try:
+                        raw = await asyncio.to_thread(
+                            self.registry.call, "version", None, self.endpoint.token
+                        )
+                    except HTTPException as exc:
+                        if exc.status_code == 401 and self.current():
+                            self.registry.revoke(self.account_id)
+                        raise
+                    build = self.validate_build(raw)
+                self.version = build["version"]
+                self.build_until = time.monotonic() + 3600
+            if not self.current():
+                raise HTTPException(401, "Sign in required")
+            return {"account": self.expected_name, "version": self.version}
 
     def current(self):
         row = self.registry.row(self.account_id)

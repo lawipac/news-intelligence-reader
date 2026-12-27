@@ -18,6 +18,20 @@ export function resetTabs() {
   tabs?.postMessage("changed");
   location.reload();
 }
+export function navigate(event: MouseEvent, path: "/" | "/admin") {
+  if (
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0
+  )
+    return;
+  event.preventDefault();
+  (event.currentTarget as HTMLElement).closest("dialog")?.close();
+  history.pushState(null, "", path);
+  window.dispatchEvent(new Event("reader-route"));
+}
 export function deviceHeaders(): Record<string, string> {
   return profile.value ? { "X-Reader-Device": profile.value.device } : {};
 }

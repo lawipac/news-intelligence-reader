@@ -8,7 +8,7 @@ import {
   X,
   ChevronLeft,
 } from "@lucide/vue";
-import { deployed, profile, accountApi, signOut } from "./account";
+import { deployed, profile, navigate, accountApi, signOut } from "./account";
 const panel = ref<HTMLDialogElement>(),
   view = ref("Account"),
   error = ref("");
@@ -86,7 +86,9 @@ async function exit(all = false) {
         <p v-else>Synthetic library · Silent audio · Miniflux disconnected</p>
       </section>
       <button @click="open('Devices')"><Monitor />Connected devices</button>
-      <a v-if="profile?.admin" href="/admin"><Shield />Administration</a>
+      <a v-if="profile?.admin" href="/admin" @click="navigate($event, '/admin')"
+        ><Shield />Administration</a
+      >
       <button @click="exit()"><LogOut />Sign out</button>
       <button @click="exit(true)">Sign out all devices</button>
     </template>

@@ -438,7 +438,9 @@ async function load(append = false, force = false) {
     const read = <T,>(path: string) =>
       api<T>(path, undefined, "GET", controller.signal);
     if (live.value && (!identity.value || force)) {
-      const info = await read<Identity>("connection");
+      const info = await read<Identity>(
+        deployed && force ? "connection?refresh=true" : "connection",
+      );
       if (current !== generation) return;
       identity.value = info;
       configureAudio(info);
@@ -594,6 +596,7 @@ const keys = computed(() => [
   ["Esc", "Close article or shortcut help"],
 ]);
 function key(event: KeyboardEvent) {
+  if (multi && location.pathname === "/admin") return;
   if (document.querySelector("dialog.account[open]")) return;
   if (help.value?.open || audio.value?.opened()) return;
   if (
@@ -763,7 +766,7 @@ onUnmounted(() => {
     <strong>
       News Intelligence Reader
       <small class="reader-version" title="Reader version">{{
-        deployed ? "v3G.16" : multi ? "v3G.12" : "v3F.15"
+        multi ? "v3G.17" : "v3F.15"
       }}</small>
     </strong>
     <AudioPanel

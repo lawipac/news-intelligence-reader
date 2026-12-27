@@ -1,6 +1,12 @@
 # News Intelligence Reader
 
-## Phase 3G complete · v3G.16
+## Phase 3G.17 completed · v3G.17 active
+
+- [x] **3G.17.1–6** Implemented and measured account and administration improvements using synthetic services. See the [mock benchmark and limitations](docs/MULTI_USER_REVIEW.md#offline-performance-review).
+- [x] **3G.17.7–7A** [Live connection diagnostics and read-only benchmarks](docs/MULTI_USER_REVIEW.md#connection-fallback-and-live-benchmarks) completed for dev and dev2.
+- [x] **3G.17.8** Activated [v3G.17](http://127.0.0.1:8080/) for dev and dev2. Verified permissions and preserved both credentials and all 148 existing recordings. See [activation results](docs/MULTI_USER_REVIEW.md#activation-checks).
+
+## Phase 3G · initial multi-user release v3G.16
 
 [Open the Reader](http://127.0.0.1:8080/) and sign in with a Miniflux username and password. Only **dev** (administrator, ID 3) and **dev2** (standard, ID 4) are enabled. Use separate browser profiles for simultaneous accounts. The [verification and restart guide](docs/MULTI_USER_REVIEW.md#live-activation-and-recovery) covers the live deployment. Earlier single-user instructions below describe previous releases.
 

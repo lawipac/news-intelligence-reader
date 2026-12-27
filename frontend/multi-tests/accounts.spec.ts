@@ -5,7 +5,7 @@ async function login(p: Page, user: string) {
   await p.locator("input[type=password]").fill("reader-demo");
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(p.getByRole("article").first()).toBeVisible();
-  await expect(p.locator(".reader-version")).toHaveText("v3G.12");
+  await expect(p.locator(".reader-version")).toHaveText("v3G.17");
 }
 const menu = (p: Page) => p.getByRole("button", { name: "Account menu" });
 test("directory only with administrator privileges and account switching", async ({
@@ -14,6 +14,8 @@ test("directory only with administrator privileges and account switching", async
   await login(p, "alice");
   await menu(p).click();
   await p.getByText("Administration", { exact: true }).click();
+  await expect(p.locator("tbody tr")).toHaveCount(11);
+  await p.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(p.locator("tbody tr")).toHaveCount(11);
   await p.getByLabel("Back to Reader").click();
   await menu(p).click();
@@ -184,4 +186,28 @@ test("account language and pronunciation survive another account using this devi
   await expect(dialog.getByText(/Pronunciation review/)).toContainText(
     "1 / 100",
   );
+});
+
+test("administration preserves playback, scroll and browser history", async ({
+  page: p,
+}) => {
+  await login(p, "alice");
+  await p.locator("article .voice-action").first().click();
+  await expect(p.locator("article[data-playing=playing]")).toHaveCount(1);
+  const before = await p.evaluate(() => performance.timeOrigin);
+  await p.evaluate(() => window.scrollTo(0, 350));
+  await menu(p).click();
+  const offset = await p.evaluate(() => scrollY);
+  await p.getByText("Administration", { exact: true }).click();
+  await expect(p.locator("tbody tr")).toHaveCount(11);
+  await expect(p).toHaveURL(/\/admin$/);
+  await expect(p.locator("article[data-playing=playing]")).toHaveCount(1);
+  await p.goBack();
+  await expect(menu(p)).toBeVisible();
+  await expect.poll(() => p.evaluate(() => scrollY)).toBe(offset);
+  await p.goForward();
+  await expect(p.locator("tbody tr")).toHaveCount(11);
+  await p.getByLabel("Back to Reader").click();
+  expect(await p.evaluate(() => performance.timeOrigin)).toBe(before);
+  await expect(p.locator("article[data-playing=playing]")).toHaveCount(1);
 });

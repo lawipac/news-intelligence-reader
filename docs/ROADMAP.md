@@ -57,6 +57,7 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3G.1–3G.11 | [Synthetic multi-user integration](MULTI_USER_REVIEW.md), role inheritance, isolated media, fair scheduling, devices, read-only directory and migration rehearsal | Completed with synthetic accounts. |
 | 3G.12 | Four-hour multi-user endurance run | Passed 478 cycles and 2,390 media downloads across 30 synthetic sessions. |
 | 3G.13–3G.16 | Owner review, separately approved live account tests and activation | Complete. Owner accepted the workflow. Verified key recovery, roles and isolation and activated v3G.16 for dev and dev2 only. |
+| 3G.17 | [Account and administration performance](MULTI_USER_REVIEW.md#offline-performance-review) | Completed through 3G.17.8. Activated v3G.17 on port 8080 and verified both accounts, access boundaries and stored data. |
 | 3H | Subscription and account management | Pending separate approval. |
 | 4: intelligence | Personal archive, deduplication, topic grouping, research and historical reasoning | On hold. The owner confirmed no existing AI Worker. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |

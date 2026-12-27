@@ -14,6 +14,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool
 
+from .account_timing import measure
+
 INSTANCE = "https://mock.invalid"
 APP = "reader-app"
 
@@ -198,10 +200,17 @@ class Accounts:
         if token is None:
             kid, token = self.provision(uid, auth)
             self.verify(uid, token)
-        nonce = secrets.token_bytes(12)
-        encrypted = nonce + self.vault.encrypt(
-            nonce, token.encode(), self.aad(uid, kid)
-        )
+            nonce = secrets.token_bytes(12)
+            encrypted = nonce + self.vault.encrypt(
+                nonce, token.encode(), self.aad(uid, kid)
+            )
+        else:
+            encrypted = row["ciphertext"]
+        with measure("local_session"):
+            return self._save_session(data, user, kid, encrypted)
+
+    def _save_session(self, data, user, kid, encrypted):
+        uid = user["id"]
         now = self.clock()
         self.db.execute(
             """INSERT INTO accounts(uid,workspace,username,admin,ciphertext,kid,checked)
