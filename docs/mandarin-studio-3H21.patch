@@ -1,0 +1,425 @@
+diff --git a/corpus.py b/corpus.py
+--- a/corpus.py
++++ b/corpus.py
+@@ -78,10 +78,47 @@
+     return normalize(s, lex)
+ 
+ 
++# Option D · longest literal match, once. Keep Latin terms intact next to Han.
++DEFAULT_RULES = {
++    '26B': '二百六十亿参数',
++    'AI': '人工智能',
++    'Cloudflare': '克劳德弗莱尔',
++    'Cloudflare Realtime': '克劳德弗莱尔瑞尔泰姆',
++    'DeepSeek-V4.1-Flash-1214': '深度求索维四点一弗莱什一二一四',
++    'GLM': 'gee el em',
++    'Gemma': '杰玛',
++    'IP': '艾皮',
++    'IP地址': '网际协议地址',
++    'Inkling': '英克灵',
++    'LLMs': '大语言模型',
++    'PD': 'pee dee',
++    'Realtime': '瑞尔泰姆',
++    'SQL': '结构化查询语言',
++    'STUN': '斯坦',
++    'STUN服务器': '斯坦服务器',
++    'Small': '斯莫尔',
++    'TEPD': 'tee ee pee dee',
++    'UDP': '用户数据报协议',
++    'WAF': '网络应用防火墙',
++    'Web': '韦布',
++    'Web 应用程序防火墙（WAF）': '网络应用防火墙',
++    'Workers': '沃克斯',
++    'stun.cloudflare.com': '斯坦点克劳德弗莱尔点康姆',
++    '大型语言模型（LLMs）': '大型语言模型',
++}
++
++
++def term_pattern(term):
++    word = r"[A-Za-z0-9_]"
++    left = f"(?<!{word})" if re.match(word, term[0]) else ""
++    right = f"(?!{word})" if re.match(word, term[-1]) else ""
++    return left + re.escape(term) + right
++
++
+ def normalize(s, lex):
+     if lex:
+         s = re.sub(
+-            "|".join(map(re.escape, sorted(lex, key=len, reverse=True))),
++            "|".join(map(term_pattern, sorted(lex, key=len, reverse=True))),
+             lambda m: lex[m[0]],
+             s,
+         )
+diff --git a/reader_api.py b/reader_api.py
+--- a/reader_api.py
++++ b/reader_api.py
+@@ -42,12 +42,23 @@
+     return key
+ 
+ 
++def prepare(q, lex):
++    text = " ".join(q.input.split())
++    if q.provider == "ko":
++        text = re.sub(r"(?<![A-Za-z0-9])iPhone 17(?![0-9.])", "iPhone seventeen", text)
++    if q.normalize:
++        text = normalize(text, lex)
++    if len(text) > 1400:
++        raise ValueError
++    return text
++
++
+ def routes(engine, lexicon):
+     api = APIRouter(prefix="/v1")
+ 
+     @api.get("/health")
+     def health():
+-        return {"version": "3H.19", "device": engine.device, "status": engine.status}
++        return {"version": "3H.21", "device": engine.device, "status": engine.status}
+ 
+     @api.get("/capabilities")
+     def capabilities():
+@@ -57,20 +68,14 @@
+     def revision():
+         return {
+             "revision": hashlib.sha256(
+-                json.dumps(["zh-v3H.19-phoneme-segments", lexicon()], sort_keys=True).encode()
++                json.dumps(["zh-v3H.21-phoneme-segments", lexicon()], sort_keys=True).encode()
+             ).hexdigest()
+         }
+ 
+     @api.post("/synthesize")
+     def synthesize(q: Speech):
+         try:
+-            text = " ".join(q.input.split())
+-            if q.provider == "ko":
+-                text = re.sub(r"(?<![A-Za-z0-9])iPhone 17(?![0-9.])", "iPhone seventeen", text)
+-            if q.normalize:
+-                text = normalize(text, lexicon())
+-            if len(text) > 1400:
+-                raise ValueError
++            text = prepare(q, lexicon())
+             identity = hashlib.sha256(q.model_dump_json().encode()).hexdigest()
+             wav = engine.render(None, None, text, reader=q)
+             return Response(
+diff --git a/studio.py b/studio.py
+--- a/studio.py
++++ b/studio.py
+@@ -14,7 +14,7 @@
+ from starlette.middleware.trustedhost import TrustedHostMiddleware
+ 
+ import reader_api
+-from corpus import configs, samples, spoken
++from corpus import DEFAULT_RULES, configs, samples, spoken
+ from engine import Engine, base
+ 
+ folder = Path(os.getenv("STUDIO_DATA", base / "data"))
+@@ -122,29 +122,47 @@
+ class Pref(Strict):
+     a: C = configs.index(("ko", "zm_yunyang", 0))
+     b: C = 0
++    dictionary_version: Literal[1] = 1
+     rate: float = Field(default=1, ge=0.6, le=1.5)
+-    lex: dict[str, str] = Field(default_factory=dict, max_length=60)
+-
+-
+-    disabled: dict[str, str] = Field(default_factory=dict, max_length=60)
++    lex: dict[str, str] = Field(default_factory=dict, max_length=160)
++
++
++    disabled: dict[str, str] = Field(default_factory=dict, max_length=160)
++
++
++def preferences():
++    saved = read("prefs", {})
++    if "dictionary_version" not in saved:
++        disabled = saved.get("disabled", {})
++        defaults = {k: v for k, v in DEFAULT_RULES.items() if k not in disabled}
++        saved["lex"] = {**defaults, **saved.get("lex", {})}
++    return Pref(**saved).model_dump()
++
++
++def validate_rules(rules):
++    for key, value in rules.items():
++        if (not 0 < len(key) <= 64 or not 0 < len(value) <= 100
++                or key.startswith("#") or any(
++                    x != x.strip() or "=" in x or not x.isprintable()
++                    for x in (key, value)
++                )):
++            raise HTTPException(422)
+ 
+ 
+ class Trial(Strict):
+     text: str = Field(min_length=1, max_length=180)
+-    lex: dict[str,str] = Field(default_factory=dict, max_length=60)
++    lex: dict[str,str] = Field(default_factory=dict, max_length=160)
+ 
+ 
+ @app.post("/pronunciation-preview")
+ def trial(draft: Trial):
+-    if any(not 0 < len(k.strip()) <= 32 or not 0 < len(v.strip()) <= 60 for k,v in draft.lex.items()):
+-        raise HTTPException(422)
+-    from corpus import normalize
++    validate_rules(draft.lex)
+     try:
+-        text=normalize(draft.text, draft.lex)
+-        if len(text)>400:
++        q = reader_api.Speech(input=draft.text)
++        text = reader_api.prepare(q, draft.lex)
++        if len(text) > 400:
+             raise ValueError
+-        q=reader_api.Speech(input=text)
+-        data=engine.render(None,None,text,reader=q)
++        data = engine.render(None, None, text, reader=q)
+         return Response(data,media_type="audio/wav")
+     except (ValueError, ArithmeticError, IndexError, KeyError):
+         raise HTTPException(422) from None
+@@ -178,7 +196,8 @@
+     return {
+         "samples": samples,
+         "configs": configs,
+-        "prefs": read("prefs", Pref().model_dump()),
++        "prefs": preferences(),
++        "defaults": DEFAULT_RULES,
+         "reviews": reviews,
+         "runs": runs,
+         "status": engine.status,
+@@ -188,13 +207,9 @@
+ 
+ @app.post("/prefs")
+ def prefs(p: Pref):
+-    if p.disabled.keys() & p.lex.keys() or any(
+-        not 0 < len(k.strip()) <= 32 or not 0 < len(v.strip()) <= 60 for k,v in p.disabled.items()
+-    ):
+-        raise HTTPException(422)
+-    if p.a == p.b or any(
+-        not 0 < len(k) <= 32 or not 0 < len(v) <= 60 for k, v in p.lex.items()
+-    ):
++    validate_rules(p.lex)
++    validate_rules(p.disabled)
++    if p.a == p.b or p.disabled.keys() & p.lex.keys():
+         raise HTTPException(422)
+     if any(len(spoken(i, p.lex)) > 220 for i in range(40)):
+         raise HTTPException(422)
+@@ -218,7 +233,7 @@
+     return {
+         "key": key,
+         "order": order,
+-        "text": spoken(i, read("prefs", {}).get("lex", {})),
++        "text": spoken(i, preferences()["lex"]),
+         "review": read("r:" + key, None),
+     }
+ 
+@@ -237,7 +252,7 @@
+ @app.post("/clip/{i}/{c}")
+ def clip(i: I, c: C, force: bool = False):
+     try:
+-        result = engine.render(i, c, spoken(i, read("prefs", {}).get("lex", {})), force)
++        result = engine.render(i, c, spoken(i, preferences()["lex"]), force)
+     except TimeoutError:
+         raise HTTPException(409, "Studio busy. Retry shortly.")
+     except (RuntimeError, OSError, ValueError, ArithmeticError, KeyError, EOFError):
+@@ -255,4 +270,4 @@
+     )
+ 
+ 
+-app.include_router(reader_api.routes(engine, lambda: read("prefs", {}).get("lex", {})))
++app.include_router(reader_api.routes(engine, lambda: preferences()["lex"]))
+diff --git a/ui.js b/ui.js
+--- a/ui.js
++++ b/ui.js
+@@ -17,7 +17,7 @@
+  $('gpu').textContent='LOCAL · '+s.device.toUpperCase()+' · '+s.status
+  for(let k of ['first','second','audition'])options($(k),s.configs.map((_,c)=>c))
+  $('audition').value=p.a;$('first').value=p.a;$('second').value=p.b;$('rate').value=p.rate
+- $('lex').value=[...Object.entries(p.lex).map(x=>x.join(' = ')),...Object.entries(p.disabled||{}).map(x=>'# '+x.join(' = '))].join('\n')
++ showRules(p)
+  $('login').hidden=true;$('desk').hidden=false
+  await resume()
+ }
+@@ -57,8 +57,13 @@
+ click('prev',()=>show(i-1));click('next',()=>show(i+1));click('resume',resume)
+ $('idx').onchange=guard(()=>show(Math.max(1,Math.min(40,Math.round(+$('idx').value)))-1))
+ click('apply',async()=>{
+- const rules=readRules()
+- await api('prefs',{a:+$('first').value,b:+$('second').value,rate:+$('rate').value,...rules});$('settings').open=false;await init()
++ try{
++  const rules=readRules()
++  await api('prefs',{a:+$('first').value,b:+$('second').value,rate:+$('rate').value,...rules})
++  await init()
++  $('settings').open=false
++  msg('Saved. Existing recordings are unchanged.')
++ }catch(e){$('lexStatus').textContent=e.message}
+ })
+ $('rate').onchange=async()=>{player.playbackRate=p.rate=+$('rate').value;try{await api('prefs',p)}catch(e){msg(e.message)}}
+ async function play(n,c,v,force,id){
+@@ -71,7 +76,7 @@
+  if(v==='A'||v==='B'){let a=$(v+'dl');a.href=url;a.hidden=false;a.style.display='inline-block'}
+  playing=v+' · sample '+(n+1);msg(playing);await player.play()
+ }
+-document.onkeydown=e=>{if(e.code==='Space'&&player.src&&!e.target.closest('input,textarea,select,audio')){e.preventDefault();if(!e.repeat)player.paused?player.play():player.pause()}}
++document.onkeydown=e=>{if(e.code==='Space'&&player.src&&!e.target.closest('input,textarea,select,audio,#settings button,summary')){e.preventDefault();if(!e.repeat)player.paused?player.play():player.pause()}}
+ async function sequence(prep){
+  stop();let id=run,c=+$('which').value,total=0
+  for(let j=0;j<(prep?40:160)&&id===run&&total<720;j++){
+@@ -109,11 +114,51 @@
+  }
+  return {lex:Object.fromEntries(lex),disabled:Object.fromEntries(disabled)}
+ }
+-click('tryLex',async()=>{
++function showRules(rules){
++ $('lex').value=[...Object.entries(rules.lex).map(x=>x.join(' = ')),...Object.entries(rules.disabled||{}).map(x=>'# '+x.join(' = '))].join('\n')
++ countRules()
++ $('lexStatus').textContent=''
++}
++function countRules(){
++ try{
++  const r=readRules()
++  $('ruleCount').textContent=Object.keys(r.lex).length+' active · '+Object.keys(r.disabled).length+' disabled'
++ }catch(e){$('ruleCount').textContent=e.message}
++}
++$('lex').oninput=()=>{countRules();$('lexStatus').textContent='Unsaved edits'}
++$('undoLex').onclick=()=>showRules(p)
++$('restoreLex').onclick=()=>{
++ try{
++  const r=readRules()
++  for(const [k,v] of Object.entries(s.defaults)){
++   if(!Object.hasOwn(r.lex,k)&&!Object.hasOwn(r.disabled,k))r.lex[k]=v
++  }
++  showRules(r)
++  $('lexStatus').textContent='Draft updated. Preview before saving.'
++ }catch(e){$('lexStatus').textContent=e.message}
++}
++for(const id of ['lex','trial'])$(id).onkeydown=e=>{
++ if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();$('tryLex').click()}
++}
++$('tryLex').onclick=async()=>{
++ if(busy && $('queue').textContent)stop()
++ for(let i=0;busy&&i<15;i++)await new Promise(resolve=>setTimeout(resolve,20))
++ if(busy){$('lexStatus').textContent='Studio is busy. Try again shortly.';return}
++ await previewDraft()
++}
++const previewDraft=guard(async()=>{
+  stop()
+- let data=await api('pronunciation-preview',{text:$('trial').value,lex:readRules().lex},true)
+- if(url)URL.revokeObjectURL(url)
+- player.src=url=URL.createObjectURL(data)
+- player.playbackRate=p.rate
+- await player.play()
++ const ticket=run
++ $('lexStatus').textContent='Generating preview…'
++ try{
++  const text=$('trial').value.trim()
++  if(!/[一-鿿]/u.test(text))throw Error('Include Mandarin in the preview sentence.')
++  const data=await api('pronunciation-preview',{text,lex:readRules().lex},true)
++  if(ticket!==run){$('lexStatus').textContent='Preview stopped';return}
++  if(url)URL.revokeObjectURL(url)
++  player.src=url=URL.createObjectURL(data)
++  player.playbackRate=p.rate
++  await player.play()
++  $('lexStatus').textContent='Preview only · no changes saved'
++ }catch(e){$('lexStatus').textContent=e.message}
+ })
+diff --git a/index.html b/index.html
+--- a/index.html
++++ b/index.html
+@@ -1,18 +1,22 @@
+ <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mandarin Voice Studio</title>
+ <style>
+ *{box-sizing:border-box}body{background:#10171f;color:#edf4ff;font:16px/1.55 system-ui;margin:4vh auto;padding:0 4%;max-width:1080px}header,section,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0}header{justify-content:space-between}h1{font-size:25px;margin:0}small,summary,b{color:#83e5d1}button,select,input,textarea,a{font:inherit;background:#233344;border:1px solid #425469;color:inherit;border-radius:8px;padding:8px;max-width:100%}button,summary,select{cursor:pointer}button:hover,a:hover{border-color:#8de5d5}button:disabled{opacity:.55}.primary{background:#85dec9;color:#10232d;font-weight:650}article,details{padding:18px;background:#192530;border:1px solid #324354;border-radius:13px;margin:12px 0}#story{border-left:4px solid #87bff8;font:20px/1.8 system-ui}main{display:grid;grid-template-columns:1fr 1fr;gap:14px}main article{margin:0;min-width:0}article label{display:flex;align-items:center;justify-content:space-between;margin:6px 0}audio,textarea{width:100%}#msg{color:#f8cd88;min-height:25px}pre{white-space:pre-wrap;overflow-wrap:anywhere}#idx{width:70px}h2{font-size:22px;margin:0}a{display:inline-block;text-decoration:none}button:focus-visible{outline:3px solid #efc791}@media(max-width:670px){main{grid-template-columns:1fr}article{padding:12px}}
+-</style>
+-<header><h1>Mandarin Voice Studio</h1><small id="gpu">LOCAL · SYNTHETIC</small></header>
++#lex{width:100%;height:16em;display:block;font:16px/1.65 system-ui}#trial{display:block;width:100%}#lexStatus{color:#ffdc9a}summary{cursor:pointer}</style>
++<header><h1>Mandarin Voice Studio <small>v3H.21</small></h1><small id="gpu">LOCAL · SYNTHETIC</small></header>
+ <div id="login"><label>Local access key <input id="key" type="password"></label> <button id="enter">Unlock</button></div>
+ <div id="msg" role="status"></div>
+ <div id="desk" hidden>
+-<details id="screen"><summary>Quick audition · 14 voices and 9 styles</summary><section><select id="audition" aria-label="Voice"></select><select id="example" aria-label="Example"><option value="0">1 · Technology</option><option value="11">12 · Finance</option><option value="31">32 · Pronunciation</option></select><button id="listen">▶ Listen</button><button id="advance">Next voice</button></section><small>Sample 1 is prepared for all standard voices. New clips may take a minute.</small></details><details id="settings"><summary>Voice selection & pronunciation</summary>
++<details id="screen"><summary>Quick audition · 14 voices and 9 styles</summary><section><select id="audition" aria-label="Voice"></select><select id="example" aria-label="Example"><option value="0">1 · Technology</option><option value="11">12 · Finance</option><option value="31">32 · Pronunciation</option></select><button id="listen">▶ Listen</button><button id="advance">Next voice</button></section><small>Sample 1 is prepared for all standard voices. New clips may take a minute.</small></details><details id="settings"><summary>Pronunciation dictionary · Option D & voice selection</summary>
+ <p>Screen voices on samples 1, 12 and 32. Compare styles on the 1.7B model. Choose two finalists for the blind review.</p>
+ <section>First <select id="first"></select> Second <select id="second"></select></section>
+-<label>Pronunciation overrides · phrase = spoken form, prefix # to disable<textarea id="lex" placeholder="重庆 = 崇庆"></textarea></label>
+-<label>Preview sentence<input id="trial" maxlength="180" value="研究小组正在测试AI助手。"></label>
+-<button type="button" id="tryLex">Preview with zm_yunyang</button>
+-<button id="apply">Save and resume</button> <small>Existing clips stay unchanged until regenerated.</small></details>
++<h2>Mandarin pronunciation dictionary</h2>
++<p>One phrase = spoken form per line. Matches are case sensitive. The longest phrase wins. Start a line with # to disable it.</p>
++<section><button id="restoreLex">Add missing Option D rules</button><button id="undoLex">Discard dictionary edits</button><small id="ruleCount"></small></section>
++<label>Dictionary<textarea id="lex" spellcheck="false" rows="10"></textarea></label>
++<label>Preview sentence (include Mandarin)<input id="trial" maxlength="180" value="我们正在测试Cloudflare的AI服务和UDP接口。"></label>
++<section><button type="button" id="tryLex">▶ Preview with Yunyang</button><button id="apply">Save and resume</button>
++<span id="lexStatus" role="status"></span></section>
++<small>Ctrl + Enter previews unsaved edits. Saving affects future normalized Mandarin narration for all Reader users. Existing recordings stay unchanged until regeneration.</small></details>
+ <nav><button id="prev">←</button><label>Sample <input type="number" id="idx" min="1" max="40"></label> / 40 <button id="next">→</button><button id="resume">Next unrated</button><b id="progress"></b></nav>
+ <article id="story" lang="zh-Hans"><small id="cat"></small><h2 id="title"></h2><span id="body"></span></article>
+ <details><summary>Spoken text for new audio</summary><p id="spoken"></p></details>
+diff --git a/test_studio.py b/test_studio.py
+--- a/test_studio.py
++++ b/test_studio.py
+@@ -187,3 +187,42 @@
+     assert client.post("/pronunciation-preview",json={"text":"test"}).status_code==422
+     assert client.post("/prefs",json={**before,"disabled":{"AI":"人工智能"}}).is_success
+     assert client.get("/state").json()["prefs"]["disabled"]==draft["lex"]
++
++
++def test_dictionary_boundaries_and_order():
++    from corpus import normalize, DEFAULT_RULES
++    assert normalize("RAIL IPad AI助手Cloudflare Realtime", DEFAULT_RULES) == "RAIL IPad 人工智能助手克劳德弗莱尔瑞尔泰姆"
++    assert normalize("AI", {"AI": "SQL", "SQL": "查询"}) == "SQL"
++    assert normalize("接口v1.2和v112", {"v1.2": "新版"}) == "接口新版和v一百一十二"
++
++
++def test_dictionary_upgrade_and_preview(monkeypatch):
++    old = st.read("prefs", {})
++    try:
++        st.write("prefs", {"lex": {"AI": "自定义"}, "disabled": {"UDP": "禁用"}})
++        p = client.get("/state").json()["prefs"]
++        assert p["lex"]["AI"] == "自定义" and "UDP" not in p["lex"]
++        assert "WAF" in p["lex"]
++        del p["lex"]["WAF"]
++        p["lex"]["AI"] = "新读法"
++        seen = []
++        def capture(m, v, style, text, path, speed=1):
++            seen.append((v,text))
++            return fake(m,v,style,text,path,speed)
++        monkeypatch.setattr(st.engine, "invoke", capture)
++        files = set(st.engine.folder.iterdir())
++        q = {"text":"测试AI助手。","lex":p["lex"]}
++        assert client.post("/pronunciation-preview",json=q).status_code == 200
++        assert st.preferences()["lex"]["AI"] == "自定义"
++        assert set(st.engine.folder.iterdir()) == files
++        local = TestClient(st.app,base_url="http://localhost",headers={"authorization":"Bearer "+st.reader_token})
++        rev = local.get("/v1/revision").json()
++        assert client.post("/prefs",json=p).is_success
++        assert "WAF" not in st.preferences()["lex"]
++        assert local.get("/v1/revision").json() != rev
++        assert local.post("/v1/synthesize",json={"input":q["text"]}).is_success
++        assert seen == [("zm_yunyang","测试新读法助手。")]*2
++        assert local.post("/v1/synthesize",json={"input":q["text"],"normalize":False}).is_success
++        assert seen[-1][1] == q["text"]
++    finally:
++        st.write("prefs", old)
+diff --git a/browser_test.py b/browser_test.py
+--- a/browser_test.py
++++ b/browser_test.py
+@@ -59,6 +59,21 @@
+     assert "2 / 40" in page.inner_text("#queue")
+     page.click("#stop")
+     assert page.locator("audio").evaluate("(x)=>x.paused")
++    page.click("#settings summary")
++    assert "AI = 人工智能" in page.input_value("#lex")
++    page.fill("#lex","AI = 测试读音")
++    page.press("#trial","Control+Enter")
++    page.get_by_text("Preview only · no changes saved").wait_for()
++    assert "测试读音" not in str(st.preferences())
++    page.click("#apply")
++    page.wait_for_selector("#lex",state="hidden")
++    page.reload()
++    page.click("#settings summary")
++    assert page.input_value("#lex") == "AI = 测试读音"
++    page.click("#restoreLex")
++    assert "AI = 测试读音" in page.input_value("#lex")
++    page.click("#undoLex")
++    assert page.input_value("#lex") == "AI = 测试读音"
+     assert not errors, errors
+     b.close()
+ server.should_exit = True

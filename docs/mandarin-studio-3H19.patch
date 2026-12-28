@@ -1,0 +1,163 @@
+diff --git a/engine.py b/engine.py
+--- a/engine.py
++++ b/engine.py
+@@ -114,7 +114,7 @@
+                 sr != 24000
+                 or a.ndim != 1
+                 or not np.isfinite(a).all()
+-                or not 0.6 < len(a) / sr < 70
++                or not 0.6 < len(a) / sr < (900 if reader and reader.provider == "ko" else 70)
+                 or np.max(abs(a)) < 0.001
+             ):
+                 raise ValueError("invalid waveform")
+diff --git a/reader_api.py b/reader_api.py
+--- a/reader_api.py
++++ b/reader_api.py
+@@ -47,7 +47,7 @@
+ 
+     @api.get("/health")
+     def health():
+-        return {"device": engine.device, "status": engine.status}
++        return {"version": "3H.19", "device": engine.device, "status": engine.status}
+ 
+     @api.get("/capabilities")
+     def capabilities():
+@@ -57,7 +57,7 @@
+     def revision():
+         return {
+             "revision": hashlib.sha256(
+-                json.dumps(["zh-v3-english-phones", lexicon()], sort_keys=True).encode()
++                json.dumps(["zh-v3H.19-phoneme-segments", lexicon()], sort_keys=True).encode()
+             ).hexdigest()
+         }
+ 
+diff --git a/worker.py b/worker.py
+--- a/worker.py
++++ b/worker.py
+@@ -24,6 +24,7 @@
+ if m == "ko":
+     from dash_pause import narrate
+     from mixed import mixed
++    from phoneme_chunks import synthesize
+     from kokoro import KModel, KPipeline
+ 
+     model = (
+@@ -63,13 +64,9 @@
+             torch.cuda.reset_peak_memory_stats()
+         if m == "ko":
+             def render(phrase):
+-                return np.concatenate(
+-                    [
+-                        x.audio.cpu().numpy()
+-                        for x in pipe(
+-                            mixed(phrase), speed=speed, voice=root + "voices/" + voice + ".pt"
+-                        )
+-                    ]
++                return synthesize(
++                    phrase, lambda part: pipe.g2p(mixed(part))[0],
++                    pipe, root + "voices/" + voice + ".pt", speed,
+                 )
+ 
+             audio = narrate(text, render)
+diff --git a/phoneme_chunks.py b/phoneme_chunks.py
+new file mode 100644
+--- /dev/null
++++ b/phoneme_chunks.py
+@@ -0,0 +1,55 @@
++"""Bound Mandarin synthesis by the actual Kokoro input, including English phones."""
++import re
++
++import numpy as np
++
++LIMIT = 480  # Kokoro truncates above 510
++BREAKS = (r"[。！？!?；;…]+|[.](?=\s)", r"[，、：,](?!\d)", r"\s+", r"(?<![A-Za-z0-9])|(?![A-Za-z0-9])")
++
++
++def plan(text, encode):
++    phones = encode(text.strip())
++    if not phones.strip():
++        raise ValueError("Empty pronunciation")
++    if len(phones) <= LIMIT:
++        yield text, phones
++        return
++    n = len(text)
++    if n < 2:
++        raise ValueError("Oversized pronunciation")
++    for pattern in BREAKS:
++        cuts = [m.end() for m in re.finditer(pattern, text)
++                if n <= 5 * m.end() <= 4 * n
++                and re.search(r"\w", text[:m.end()]) and re.search(r"\w", text[m.end():])]
++        if cuts:
++            cut = min(cuts, key=lambda i: abs(n - 2 * i))
++            break
++    else:
++        cut = n // 2
++    yield from plan(text[:cut], encode)
++    yield from plan(text[cut:], encode)
++
++
++def synthesize(text, encode, pipe, voice, speed):
++    pieces = []
++    trailing = gap = 0
++    for part, phones in plan(text, encode):
++        result, = pipe.generate_from_tokens(phones, voice=voice, speed=speed)
++        count = sum(pipe.model.vocab.get(c) is not None for c in phones)
++        if (not count or result.phonemes != phones or result.pred_dur is None
++                or len(result.pred_dur) != count + 2 or result.audio is None):
++            raise ValueError("Incomplete synthesis")
++        wave = result.audio.cpu().numpy()
++        speech = np.flatnonzero(np.abs(wave) > 0.001)
++        if (wave.ndim != 1 or not speech.size or not np.isfinite(wave).all()
++                or len(wave) != int(result.pred_dur.sum()) * 600):
++            raise ValueError("Invalid segment")
++        if pieces:
++            extra = max(0, gap - trailing - int(speech[0]))
++            if extra:
++                pieces.append(np.zeros(extra, dtype=wave.dtype))
++        pieces.append(wave)
++        trailing = len(wave) - int(speech[-1]) - 1
++        gap = 4320 if part.rstrip().endswith(tuple("。！？!?….")) else 2160
++    return np.concatenate(pieces)
++
+diff --git a/test_phoneme_chunks.py b/test_phoneme_chunks.py
+new file mode 100644
+--- /dev/null
++++ b/test_phoneme_chunks.py
+@@ -0,0 +1,37 @@
++from types import SimpleNamespace
++import numpy as np
++import pytest
++from phoneme_chunks import plan, synthesize, LIMIT
++
++
++@pytest.mark.parametrize("text", ["中文AI服务，API 2.5正常。" * 70, "无标点" * 350, "ABC" * 300, "甲" * 480])
++def test_coverage(text):
++    parts = list(plan(text, lambda s: s.replace("AI", "a" * 50)))
++    assert "".join(s for s, _ in parts) == text
++    assert all(0 < len(p) <= LIMIT for _, p in parts)
++
++
++@pytest.mark.parametrize("fault", ["short", "silent", "missing", "tokens", "ok"])
++def test_last_piece(fault):
++    def generate(p, **kwargs):
++        if p.endswith("乙") and fault == "missing":
++            return
++        failed = p.endswith("乙")
++        n = len(p) + 2
++        a = np.ones(n * 600)
++        if failed and fault == "short":
++            a = a[:-1]
++        if failed and fault == "silent":
++            a.fill(0)
++        if failed and fault == "tokens":
++            n -= 1
++        yield SimpleNamespace(phonemes=p, pred_dur=np.ones(n),
++                              audio=SimpleNamespace(cpu=lambda: SimpleNamespace(numpy=lambda: a)))
++    pipe = SimpleNamespace(generate_from_tokens=generate, model=SimpleNamespace(vocab={"甲": 1, "乙": 2}))
++    args = ("甲" * 600 + "乙", str, pipe, "voice", 1)
++    if fault == "ok":
++        assert len(synthesize(*args)) >= 605 * 600
++    else:
++        with pytest.raises(ValueError):
++            synthesize(*args)
++

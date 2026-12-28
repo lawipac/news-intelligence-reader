@@ -1,6 +1,16 @@
 # News Intelligence Reader
 
-## Phase 3H completed · v3H.18 active
+## Phase 3H completed · Reader v3H.18 and Mandarin Voice Studio v3H.21
+
+### Mandarin narration achievements and checklist
+
+- [x] **3H.19** Fixed long mixed-language narration. Repaired nine truncated Mandarin clips and verified the 123 English and 44 unaffected Mandarin recordings.
+- [x] **3H.20** Compared eight configurations across 24 loudness-matched recordings. Retained Yunyang after listening review.
+- [x] **3H.21** Selected Option D from 12 Yunyang recordings. Activated 25 editable rules, draft preview and saved pronunciations in [Mandarin Voice Studio](http://127.0.0.1:8882/). Verified all 280 original audio files after activation.
+
+See [pronunciation benchmarks](docs/MANDARIN_VOICE.md#pronunciation-benchmarks) and [dictionary instructions](docs/MANDARIN_VOICE.md#v3h21-pronunciation-dictionary). The Reader version on port 8080 is unchanged.
+
+### Subscription and account management
 
 [Open the Reader on port 8080](http://127.0.0.1:8080/). Sign in with your Miniflux username and password. All authenticated Miniflux accounts are eligible unless suspended in Reader. Each account has a private library, media, queue and preferences. Existing Miniflux administrators can review accounts and manage Reader access and sessions.
 
