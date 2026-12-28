@@ -71,9 +71,18 @@ def valid_preference(key, value):
 
 
 def create(
-    root, allow=None, clock=time.time, *, registry=None, management=False, scale=False
+    root,
+    allow=None,
+    clock=time.time,
+    *,
+    registry=None,
+    management=False,
+    scale=False,
+    playback_review=False,
 ):
     live = registry is not None
+    if playback_review and (live or not management):
+        raise ValueError("Playback review requires the synthetic management fixture")
     site = live and getattr(registry, "site", False)
     staged = live and getattr(registry, "staged", False)
     if management and live and not staged:
@@ -92,7 +101,7 @@ def create(
         dist = DIST.parent / "dist3h18"
         allow = registry.allow
     elif site:
-        dist = DIST.parent / "dist318"
+        dist = DIST.parent / "dist322accounts"
         allow = registry.allow
     elif management:
         from .management_fixture import ManagementFixture
@@ -105,6 +114,10 @@ def create(
         if not marker.exists() and any(root.iterdir()):
             raise RuntimeError("Dedicated review storage required")
         marker.touch()
+        if playback_review:
+            host = "127.0.0.1:8096"
+            cookie = "review3h22"
+            dist = DIST.parent / "dist322"
         fixture = ManagementFixture(root, scale)
         registry = ReviewAccounts(root, fixture, clock, scale)
         allow = registry.allow
@@ -254,11 +267,7 @@ def create(
     async def health():
         return {
             "synthetic": not live,
-            "version": "3H.18"
-            if staged or site
-            else "3H.12"
-            if management
-            else "3G.17",
+            "version": "3H.22" if management else "3G.17",
         }
 
     def profile(s):

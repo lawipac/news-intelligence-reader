@@ -29,15 +29,17 @@ export function merge(list: Entry[], items: Entry[]) {
     ...new Map([...list, ...items].map((item) => [item.id, item])).values(),
   ];
 }
+// A long queue rerenders many timestamps during confirmed read updates.
+const displayDate = new Intl.DateTimeFormat("en-AU", {
+  timeZone: "Australia/Sydney",
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 export function stamp(value: string | null, now = Date.now()) {
   const date = Date.parse(value ?? "");
   if (!Number.isFinite(date)) return "Date unavailable";
   const minutes = Math.floor((now - date) / 60000);
-  const local = new Date(date).toLocaleString("en-AU", {
-    timeZone: "Australia/Sydney",
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+  const local = displayDate.format(date);
   if (minutes < 0) return "Future · " + local;
   return minutes < 1
     ? "Just now"
@@ -87,11 +89,7 @@ export function title(
   return (n ? "(" + n + ") " : "") + label;
 }
 export function localTime(time?: string | null) {
-  return time
-    ? new Date(time).toLocaleString("en-AU", {
-        timeZone: "Australia/Sydney",
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
-    : "Unavailable";
+  if (!time) return "Unavailable";
+  const date = Date.parse(time);
+  return Number.isFinite(date) ? displayDate.format(date) : "Invalid Date";
 }

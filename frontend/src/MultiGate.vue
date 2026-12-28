@@ -102,9 +102,9 @@ async function login() {
         <Newspaper class="brand" /><strong>News Intelligence Reader</strong>
       </div>
       <small v-if="deployed"
-        >MINIFLUX · {{ staged ? "LIVE REVIEW v3H.18" : "v3H.18" }}</small
+        >MINIFLUX · {{ staged ? "LIVE REVIEW v3H.22" : "v3H.22" }}</small
       ><small v-else
-        >OFFLINE REVIEW · {{ management ? "v3H.12" : "v3G.17" }}</small
+        >OFFLINE REVIEW · {{ management ? "v3H.22" : "v3G.17" }}</small
       >
       <h1>Sign in</h1>
       <p v-if="deployed">Use your Miniflux username and password.</p>

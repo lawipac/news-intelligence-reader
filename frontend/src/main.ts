@@ -2,7 +2,7 @@ import { createApp } from "vue";
 import App from "./App.vue";
 import "./style.css";
 if (
-  ["reviewlive", "management", "multi", "accounts"].includes(
+  ["playback", "reviewlive", "management", "multi", "accounts"].includes(
     import.meta.env.MODE,
   )
 ) {

@@ -4,7 +4,7 @@ async function login(p: Page, user: string) {
   await p.getByLabel("Username").fill(user);
   await p.locator("input[type=password]").fill("reader-demo");
   await p.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(p.locator(".reader-version")).toHaveText("v3H.12");
+  await expect(p.locator(".reader-version")).toHaveText("v3H.22");
   await expect(p.getByRole("article").first()).toBeVisible();
 }
 const button = (p: Page, name: string) =>

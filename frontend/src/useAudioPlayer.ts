@@ -183,7 +183,7 @@ export function useAudioPlayer(p: Inputs) {
   function viewKey() {
     return p.view + "-" + (p.category ?? 0) + (p.feed ? "-" + p.feed : "");
   }
-  function keepVisible() {
+  function keepVisible(position = false) {
     const row = document.querySelector<HTMLElement>(
       'article[data-track="' + q.current + '"]',
     );
@@ -192,7 +192,7 @@ export function useAudioPlayer(p: Inputs) {
     const toolbar = document
       .querySelector(".live-toolbar")
       ?.getBoundingClientRect();
-    const top = (toolbar?.height ?? 0) + 12;
+    const top = Math.max(0, toolbar?.bottom ?? 0) + 12;
     const bottom =
       Math.min(window.innerHeight, bar?.top ?? window.innerHeight) - 12;
     const section = row.querySelector(
@@ -205,9 +205,10 @@ export function useAudioPlayer(p: Inputs) {
         ? portion
         : bounds;
     // Keep the headline visible when a whole article cannot fit.
-    if (rect.top < top || rect.bottom > bottom) {
-      const delta =
-        rect.top < top || rect.height > bottom - top
+    if (position || rect.top < top || rect.bottom > bottom) {
+      const delta = position
+        ? rect.top - top - Math.max(0, bottom - top - rect.height) / 3
+        : rect.top < top || rect.height > bottom - top
           ? rect.top - top
           : rect.bottom - bottom;
       if (Math.abs(delta) > 0.5)
@@ -225,7 +226,7 @@ export function useAudioPlayer(p: Inputs) {
       "--player-clearance",
       Math.ceil(height + 26) + "px",
     );
-    if (active.value && follows()) keepVisible();
+    if (active.value && follows() && inQueueView()) keepVisible();
   }
   const observer = new ResizeObserver(resize);
   watch(
@@ -236,26 +237,53 @@ export function useAudioPlayer(p: Inputs) {
       if (bar) observer.observe(bar);
       const toolbar = document.querySelector(".live-toolbar");
       if (toolbar) observer.observe(toolbar);
+      // A translation above the active row can move it without resizing the toolbar.
+      if (bar) observer.observe(document.body);
     },
     { flush: "post" },
   );
   window.addEventListener("resize", resize);
+  let positioned: number | undefined;
+  function inQueueView() {
+    return !queueView || queueView === viewKey();
+  }
   async function locate(manual = true) {
     if (manual) suspended.value = false;
     const token = version;
     await nextTick();
-    if (token !== version) return;
+    if (token !== version || (!manual && (!follows() || !inQueueView())))
+      return;
     if (
       q.current &&
-      (manual || queueView === viewKey()) &&
-      !p.items.some((i) => i.id === q.current)
+      !p.items.some((i) => i.id === q.current) &&
+      !document.querySelector('.queue-extra[data-track="' + q.current + '"]')
     ) {
-      await p.reveal(q.current);
+      await p.reveal(
+        q.current,
+        () => token === version && (manual || (follows() && inQueueView())),
+      );
       await nextTick();
     }
-    if (token !== version || (!manual && !follows())) return;
-    if (!keepVisible() && manual) {
-      q.drawer = true;
+    if (token !== version || (!manual && (!follows() || !inQueueView())))
+      return;
+    const found = keepVisible(manual || positioned !== q.current);
+    if (found) {
+      positioned = q.current;
+      if (q.warning === "Playing article is outside the visible list.")
+        q.warning = "";
+      if (inQueueView() && follows()) {
+        const missing = q.rows
+          .slice(q.index + 1, q.index + 6)
+          .find((row) => !p.items.some((item) => item.id === row.id));
+        if (missing)
+          void p.reveal(
+            missing.id,
+            () => token === version && follows() && inQueueView(),
+            true,
+          );
+      }
+    } else {
+      if (manual) q.drawer = true;
       q.warning = "Playing article is outside the visible list.";
     }
     if (q.drawer) {
@@ -686,6 +714,17 @@ export function useAudioPlayer(p: Inputs) {
           if (token === version) q.warning = "Unable to renew audio lease.";
         });
       }, 45000);
+      if (
+        follows() &&
+        inQueueView() &&
+        !p.items.some((item) => item.id === id)
+      ) {
+        await p.reveal(
+          id,
+          () => token === version && follows() && inQueueView(),
+        );
+        if (token !== version) return;
+      }
       await playMedia(a, token);
     } catch (e) {
       if (token === version) failed(e);
@@ -751,7 +790,10 @@ export function useAudioPlayer(p: Inputs) {
   }
   function add(id: number, next = false) {
     if (q.current === id) return;
-    if (!q.current) resetLanguage();
+    if (!q.current) {
+      queueView = viewKey();
+      resetLanguage();
+    }
     const old = q.rows.find((r) => r.id === id);
     if (old && !next) return;
     if (!old && q.rows.length >= q.limit) {
@@ -821,6 +863,7 @@ export function useAudioPlayer(p: Inputs) {
     if (q.rows.some((r) => r.id === id))
       void start(id, 0, undefined, false, temporary);
   }
+  let proposedView = "";
   async function all(mode = "all") {
     if (collecting.value) return;
     const op = ++collection;
@@ -829,8 +872,14 @@ export function useAudioPlayer(p: Inputs) {
       const key = viewKey();
       const list = await q.collect(mode);
       if (op !== collection) return;
-      if (q.rows.length && !q.complete) proposal.value = list;
-      else {
+      if (key !== viewKey()) {
+        q.warning = "View changed. Choose Play All again.";
+        return;
+      }
+      if (q.rows.length && !q.complete) {
+        proposedView = key;
+        proposal.value = list;
+      } else {
         queueView = key;
         replace(list);
       }
@@ -841,7 +890,9 @@ export function useAudioPlayer(p: Inputs) {
     }
   }
   function replace(list: Track[]) {
+    if (list === proposal.value) queueView = proposedView;
     proposal.value = undefined;
+    positioned = undefined;
     ahead.clear();
     missed.en = missed.zh = 0;
     failedIds.clear();

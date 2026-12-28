@@ -91,7 +91,7 @@ async def test_site_accounts(tmp_path, monkeypatch):
     ):
         assert (await a.get("/api/health")).json() == {
             "synthetic": False,
-            "version": "3H.18",
+            "version": "3H.22",
         }
         assert (await login(b, "member", "wrong")).status_code == 401
         assert not keys

@@ -5,7 +5,11 @@ export type Inputs = {
   mandarin?: boolean;
   translatedAudio?: (id: number) => void;
   items: Entry[];
-  reveal: (id: number) => Promise<void>;
+  reveal: (
+    id: number,
+    current: () => boolean,
+    ahead?: boolean,
+  ) => Promise<void>;
   view: string;
   category?: number;
   feed?: number;

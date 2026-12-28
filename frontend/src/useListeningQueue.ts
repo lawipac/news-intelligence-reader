@@ -54,6 +54,23 @@ export function unique(rows: Track[], limit: number) {
     })
     .slice(0, limit);
 }
+// A late arrival or tied timestamps can change the order of a fresh snapshot.
+// Preserve the visible order of eligible IDs, then append the remaining snapshot.
+export function visibleFirst<T extends { id: number }>(
+  visible: { id: number }[],
+  snapshot: T[],
+) {
+  const remaining = new Map(snapshot.map((row) => [row.id, row]));
+  const ordered: T[] = [];
+  for (const { id } of visible) {
+    const row = remaining.get(id);
+    if (row) {
+      ordered.push(row);
+      remaining.delete(id);
+    }
+  }
+  return [...ordered, ...remaining.values()];
+}
 export function useListeningQueue(p: Inputs) {
   const savedMode = prefs.getItem("reader.mode") as Mode;
   const mode = ref<Mode>(
@@ -175,7 +192,7 @@ export function useListeningQueue(p: Inputs) {
         partial: boolean;
         total: number;
       }>("listening/snapshot?" + query);
-      list = data.rows.map(({ id, title }) => ({
+      list = visibleFirst(list, data.rows).map(({ id, title }) => ({
         id,
         title: title || "Article " + id,
       }));

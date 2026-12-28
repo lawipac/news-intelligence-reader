@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import LibraryManager, { type Subscription } from "./LibraryManager.vue";
-import { management } from "./account";
+import { management, playbackReview } from "./account";
 const manager = ref<InstanceType<typeof LibraryManager>>();
 const feed = ref<Subscription>();
 import AccountMenu from "./AccountMenu.vue";
@@ -254,6 +254,7 @@ function clear() {
   preview.value = false;
   lastRefresh.value = "";
   latency.value = undefined;
+  queueExtra.value = undefined;
   scope = "";
   connection.value = "Waiting";
   freshness.value = "";
@@ -364,7 +365,9 @@ function beginning() {
   window.scrollTo(0, 0);
 }
 function anchor() {
-  const rows = Array.from(document.querySelectorAll("article"));
+  const rows = Array.from(
+    document.querySelectorAll("article:not(.queue-extra)"),
+  );
   const visible = (el: Element) =>
     el.getBoundingClientRect().bottom >
       (document.querySelector(".live-toolbar")?.getBoundingClientRect()
@@ -379,17 +382,43 @@ function anchor() {
     top: rows[index].getBoundingClientRect().top,
   };
 }
-async function reveal(id: number) {
+const queueExtra = ref<Entry>();
+async function reveal(id: number, current: () => boolean, ahead = false) {
   const original = scope;
-  for (
-    let i = 0;
-    i < 17 && hasMore.value && !blocked.value && original === scope;
-    i++
-  ) {
-    if (entries.value.some((row) => row.id === id)) return;
+  const valid = () => signed.value && original === scope && current();
+  const loaded = () => entries.value.some((row) => row.id === id);
+  const deadline = Date.now() + 20000;
+  for (let i = 0; i < (ahead ? 1 : 17) && valid() && hasMore.value; i++) {
+    if (loaded()) return;
+    // A completion can still be confirming the previous article at a page boundary.
+    while (blocked.value && valid() && Date.now() < deadline) {
+      if (ahead) return;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    if (!valid() || loaded() || blocked.value || !hasMore.value) return;
     const count = entries.value.length;
     await load(true);
-    if (entries.value.length <= count) return;
+    if (entries.value.length <= count) break;
+  }
+  // Keep a recovered queue item independent of filtered offsets and unread counts.
+  if (
+    !ahead &&
+    valid() &&
+    !loaded() &&
+    !blocked.value &&
+    queueExtra.value?.id !== id
+  ) {
+    try {
+      const item = await api<Entry>(
+        "entries/" + id,
+        undefined,
+        "GET",
+        AbortSignal.timeout(10000),
+      );
+      if (valid() && item.id === id && !loaded()) queueExtra.value = item;
+    } catch {
+      /* The player exposes its outside-list warning. */
+    }
   }
 }
 async function load(append = false, force = false) {
@@ -409,6 +438,7 @@ async function load(append = false, force = false) {
   error.value = "";
   notice.value = "";
   if (!same) {
+    queueExtra.value = undefined;
     lost.value = false;
     entries.value = [];
     total.value = 0;
@@ -513,7 +543,7 @@ async function load(append = false, force = false) {
     if (position) {
       await nextTick();
       const index = next.findIndex((item) => item.id === position.id);
-      const el = document.querySelectorAll("article")[index];
+      const el = document.querySelectorAll("article:not(.queue-extra)")[index];
       if (el && current === generation)
         window.scrollBy(0, el.getBoundingClientRect().top - position.top);
     }
@@ -779,13 +809,7 @@ onUnmounted(() => {
     <strong>
       News Intelligence Reader
       <small class="reader-version" title="Reader version">{{
-        management && deployed
-          ? "v3H.18"
-          : management
-            ? "v3H.12"
-            : multi
-              ? "v3G.17"
-              : "v3F.15"
+        management ? "v3H.22" : multi ? "v3G.17" : "v3F.15"
       }}</small>
     </strong>
     <AudioPanel
@@ -1083,7 +1107,14 @@ onUnmounted(() => {
       </button>
     </dialog>
     <main>
-      <div class="flex items-center gap-3" :class="{ 'live-toolbar': live }">
+      <p v-if="playbackReview" class="meta">
+        Offline playback review · Silent 10-second clips · Match sample IDs when
+        titles repeat
+      </p>
+      <div
+        class="flex items-center gap-3"
+        :class="{ 'live-toolbar': live || playbackReview }"
+      >
         <h1>{{ feed?.title || category?.title || view.name }}</h1>
         <div v-if="audio" class="play-menu ml-auto">
           <button
@@ -1201,6 +1232,23 @@ onUnmounted(() => {
         No articles in this view.
       </p>
       <article
+        class="queue-extra"
+        v-if="
+          queueExtra &&
+          queueExtra.id === audio?.active &&
+          !entries.some((row) => row.id === queueExtra?.id)
+        "
+        :data-track="queueExtra.id"
+        :data-playing="audio.phase"
+        :data-language="audio.q.language"
+      >
+        <small>Playing from queue · outside current results</small>
+        <h2>
+          <span class="en-head">{{ queueExtra.title }}</span>
+        </h2>
+        <p>{{ queueExtra.excerpt }}</p>
+      </article>
+      <article
         v-for="item in entries"
         :key="item.id"
         :class="item.status"
@@ -1212,6 +1260,7 @@ onUnmounted(() => {
         @focusin="selected = item.id"
         @click="selected = item.id"
       >
+        <small v-if="playbackReview" class="meta">Sample #{{ item.id }}</small>
         <ArticleActions
           :audio="audio"
           :item="item"
@@ -1323,6 +1372,7 @@ onUnmounted(() => {
       </p>
       <template v-if="detail">
         <small>RSS FEED CONTENT</small>
+        <small v-if="playbackReview" class="meta">Sample #{{ detail.id }}</small>
         <ArticleActions
           :audio="audio"
           :item="detail"

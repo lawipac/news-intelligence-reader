@@ -72,3 +72,51 @@ A first cached start took 225 ms. After returning fast cache hits in the initial
 | Additional transition time | 10–45 ms | 33–36 ms |
 
 Gaps measure the interval between browser ended and playing events. Recording durations exclude the gaps. The control timings above came from the synthetic run only. [Live queue checks and account comparison](MINIFLUX_API.md#phase-2d7-live-queue-verification) passed under separate approval.
+
+## v3H.22 playback review
+
+[Open the synthetic Reader on 8096](http://127.0.0.1:8096/). This is an offline review of the playback workflow. Each language uses a silent 10-second WAV. Repeated headlines belong to different synthetic stories, so compare the sample ID with the number prefixed by # in the player.
+
+1. Sign in as `bob` with the synthetic password `reader-demo`. Choose Unread, then English → 中文.
+2. If the mode change populated a stopped queue, press ▶ in the player. Otherwise click Play All. If prompted, choose Replace queue. With the default settings the queue contains 500 articles.
+3. Check that English and Mandarin highlight the same ID. The completed article should remain in the list as read until refresh. The next article should follow the visible ordering.
+4. Scroll away. Press **L** to locate immediately, or leave the pane alone until the next article starts. Smart follow allows manual reading during the current article. Always and Off remain available.
+5. Open the queue with **Q**, select an article near position 30, then watch the transition to 31. Check that the player and toolbar do not cover the highlighted article. Close the player with **×** to clear the queue.
+6. A recovered item missing from the filtered page can appear separately above the results. It does not affect pagination. Inaccessible entries show a warning. The test does not establish behavior on the live instance.
+
+### Recreate the review
+
+With the repository dependencies installed, run from the repository root when port 8096 is free.
+
+```powershell
+Set-Location frontend
+npm.cmd run build -- --mode playback --outDir ../.tools/dist322
+Set-Location ../backend
+.\.venv\Scripts\python.exe sample_playback.py
+```
+
+This launcher skips dotenv, uses an in-process Miniflux fixture, and keeps review files under `.tools/review322`. Stop the launcher with Ctrl+C. Use `sample_playback.py --test` for a fresh disposable test library. Port 8080 and the deployed bundle are separate.
+
+Run from another terminal at the repository root using the disposable server and installed Edge.
+
+```powershell
+node frontend/playback-smoke.cjs
+node frontend/playback-reflow.cjs
+node frontend/playback-review.cjs
+```
+
+The smoke test uses the default simulated backend and normal clip timing. The layout test reorders the snapshot, shifts earlier content and removes a row from the page. The long run uses 100 ms PCM clips in Edge, zero gaps, stubbed media jobs, session and lease endpoints, and the mock backend for snapshot, pagination and confirmed read updates. It checks the order, language, active row and viewport through 1,000 clips. It does not benchmark inference, persistence or multi-device contention.
+
+### Offline review results
+
+The final build passed 500 unique articles, 1,000 ordered English and Mandarin clip starts and 500 confirmed synthetic reads. No active-row or viewport mismatch was reported. An earlier development build paused at article 326 for an undetermined reason. The final run passed that point and completed without manual intervention. The default-timing smoke check and the layout recovery test passed. Backend tests passed 225/225 and frontend unit tests passed 14/14. The owner approved the workflow review.
+
+### v3H.22 live verification and activation
+
+- [x] Verified dev ID 3 only on isolated loopback port 8095. The live queue had 110 distinct unread IDs. The first 30 matched the displayed order. The test played two consecutive articles spanning the page boundary, not the entire live queue.
+- [x] English and Mandarin stayed on each article for both clips. Durations were 13.875 and 13.154 seconds at position 30, then 13.875 and 13.459 seconds at position 31. All four starts had the correct row visible. **L** restored the current row after scrolling. Smart Follow returned automatically at 31 with 60 rows loaded and the previous row retained.
+- [x] Both automatic read updates returned HTTP 200. Independent reads confirmed both changes, followed by restoration to unread. All 129 original article states matched afterward, with 110 unread and 10 starred. The temporary live server was stopped.
+- [x] Built the accounts bundle separately from the synthetic review. Backed up the previous build, configuration, external master key and Reader data before restarting only port 8080. Existing account admission and suspension rules remain in force. The production health response reported v3H.22 with synthetic mode off. A clean Edge session displayed the v3H.22 Miniflux login screen.
+- [x] Database integrity checks and comparisons preserved three account records, one valid session, 298 WAVs and clip records, 192 translation versions, 137 activity records, two saved queues, two schedules and preferences. No additional live playback writes were made during activation.
+
+For subsequent restarts follow the [accounts build and restart instructions](MANAGEMENT_REVIEW.md#rebuild-and-restart). No schema migration was needed. To roll back, stop only the Reader, retain current data, and use the previous release (fb72325) with its matching accounts bundle in `.tools/dist318`. The pre-upgrade backup is stored privately outside Git. Restore data only if necessary to avoid losing later user activity.

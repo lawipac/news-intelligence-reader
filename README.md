@@ -1,6 +1,15 @@
 # News Intelligence Reader
 
-## Phase 3H completed · Reader v3H.18 and Mandarin Voice Studio v3H.21
+## Phase 3H completed · Reader v3H.22 and Mandarin Voice Studio v3H.21
+
+### Playback achievements and checklist
+
+- [x] **v3H.22** activated on [port 8080](http://127.0.0.1:8080/) for all eligible Miniflux users. Refresh older tabs to load the new player.
+- [x] Play All preserves the displayed order of matching articles and loads upcoming pages. Smart Follow returns to the next article after manual scrolling. Press **L** to return immediately.
+- [x] Completed the 500-article synthetic run and verified the live transition from position 30 to 31 on dev. Restored both read states and verified every original read and star value.
+- [x] Verified the production build and preserved existing accounts, sessions, preferences, recordings, translations, queues and schedules.
+
+See [verification results and rollback](docs/LISTENING.md#v3h22-live-verification-and-activation) and [offline test instructions](docs/LISTENING.md#v3h22-playback-review).
 
 ### Mandarin narration achievements and checklist
 
@@ -8,7 +17,7 @@
 - [x] **3H.20** Compared eight configurations across 24 loudness-matched recordings. Retained Yunyang after listening review.
 - [x] **3H.21** Selected Option D from 12 Yunyang recordings. Activated 25 editable rules, draft preview and saved pronunciations in [Mandarin Voice Studio](http://127.0.0.1:8882/). Verified all 280 original audio files after activation.
 
-See [pronunciation benchmarks](docs/MANDARIN_VOICE.md#pronunciation-benchmarks) and [dictionary instructions](docs/MANDARIN_VOICE.md#v3h21-pronunciation-dictionary). The Reader version on port 8080 is unchanged.
+See [pronunciation benchmarks](docs/MANDARIN_VOICE.md#pronunciation-benchmarks) and [dictionary instructions](docs/MANDARIN_VOICE.md#v3h21-pronunciation-dictionary).
 
 ### Subscription and account management
 

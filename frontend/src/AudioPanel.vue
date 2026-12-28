@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { deviceHeaders, multi } from "./account";
+import { deviceHeaders, multi, playbackReview } from "./account";
 import { modes, tracks } from "./useListeningQueue";
 import PreparationManager from "./PreparationManager.vue";
 import { ref, watch } from "vue";
@@ -729,6 +729,7 @@ defineExpose({
                 (q.current ? "Article " + q.current : "Listening queue")
         }}</strong>
         <span class="meta" v-if="q.current"
+          ><template v-if="playbackReview">#{{ q.current }} · </template
           >{{ q.index + 1 }} / {{ q.rows.length }} · {{ phase }}</span
         >
         <button
