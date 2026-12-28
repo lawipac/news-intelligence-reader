@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, model_validator
 
 from .asset_work import ASSETS, Mode
+from .meaning import skipped
 
 
 class Schedule(BaseModel, extra="forbid"):
@@ -168,6 +169,8 @@ class Scheduling:
                 self.translations.remember(ordered)
             ids = []
             for item in ordered:
+                if skipped(item):
+                    continue
                 if plan is not self.plan or not self.permitted(key):
                     return
                 ready = (await self.readiness([item.id]))[0]

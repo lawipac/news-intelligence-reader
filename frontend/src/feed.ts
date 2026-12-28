@@ -18,6 +18,7 @@ export type Entry = {
   starred: boolean;
 };
 export type Page = {
+  omitted?: number;
   historyAvailable: boolean;
   items: Entry[];
   total: number;

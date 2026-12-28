@@ -19,6 +19,7 @@ from . import audio, entry_service, listening, mandarin, translation, voice_revi
 from .account_timing import measure, metrics
 from .accounts import Accounts, Login, digest
 from .live_miniflux import IdentityError
+from .meaning import readable
 from .review_fixtures import Fixture
 from .workspaces import Lane, Workspace
 
@@ -128,7 +129,7 @@ def create(
         dist = DIST.parent / "dist3h18"
         allow = registry.allow
     elif site:
-        dist = DIST.parent / "dist325accounts"
+        dist = DIST.parent / "dist326accounts"
         allow = registry.allow
     elif management:
         from .management_fixture import ManagementFixture
@@ -294,7 +295,7 @@ def create(
     async def health():
         return {
             "synthetic": not live,
-            "version": "3H.25" if site else "3H.22" if management else "3G.17",
+            "version": "3H.26" if site else "3H.22" if management else "3G.17",
         }
 
     def profile(s):
@@ -517,13 +518,14 @@ def create(
         else:
             page = await w.source.entries(view, category, limit, offset, search=search)
         w.remember(page.items)
-        return page
+        return readable(page)
 
     @api.get("/entries/{entry_id}")
     async def detail(request: Request, entry_id: int):
         w = context.get()
         item = await w.source.entry(entry_id)
         w.remember([item])
+        w.translation.check_visible(entry_id)
         return item
 
     @api.get("/entries/{entry_id}/state")

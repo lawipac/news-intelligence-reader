@@ -19,9 +19,13 @@ function searchHistory(query: string) {
 }
 import FailedTranslations from "./FailedTranslations.vue";
 const failures = ref<InstanceType<typeof FailedTranslations>>();
+const meaninglessList = ref<InstanceType<typeof FailedTranslations>>();
+const showingMeaningless = ref(false),
+  meaninglessCount = ref(0);
 const showingFailures = ref(false),
   failureCount = ref(0);
-function openFailures() {
+function openFailures(stubs = false) {
+  showingMeaningless.value = stubs;
   menu.value = false;
   showingFailures.value = true;
   window.scrollTo(0, 0);
@@ -34,6 +38,7 @@ function resolvedFailure(id: number) {
 }
 import TranslationPanel from "./TranslationPanel.vue";
 import {
+  FileQuestion,
   Languages,
   LoaderCircle,
   Play,
@@ -264,7 +269,8 @@ const hasMore = ref(false);
 watchEffect(() => {
   document.title = signed.value
     ? showingFailures.value
-      ? "Failed translations · News Intelligence Reader"
+      ? (showingMeaningless.value ? "Meaningless" : "Failed translations") +
+        " · News Intelligence Reader"
       : title(counts.value, view.value.id, category.value, feed.value)
     : "News Intelligence Reader";
 });
@@ -274,6 +280,8 @@ function clear() {
   search.value = "";
   showingFailures.value = false;
   failureCount.value = 0;
+  meaninglessCount.value = 0;
+  showingMeaningless.value = false;
   translated.value = false;
   generation++;
   reset();
@@ -438,10 +446,13 @@ async function turnPage(
       (row) => !seen.has(row.id) && matches(row, view.value.id),
     );
   while (refill && !remaining().length && hasMore.value && valid()) {
-    const count = entries.value.length;
+    const count = entries.value.length + retiredMatches;
     await load(true);
     if (!valid()) return [];
-    if (error.value || (entries.value.length <= count && hasMore.value))
+    if (
+      error.value ||
+      (entries.value.length + retiredMatches <= count && hasMore.value)
+    )
       throw Error("Could not load the next page. Retry Play All.");
   }
   const next = refill ? remaining() : [];
@@ -475,9 +486,9 @@ async function reveal(id: number, current: () => boolean, ahead = false) {
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
     if (!valid() || loaded() || blocked.value || !hasMore.value) return;
-    const count = entries.value.length;
+    const count = entries.value.length + retiredMatches;
     await load(true);
-    if (entries.value.length <= count) break;
+    if (entries.value.length + retiredMatches <= count) break;
   }
   // Keep a recovered queue item independent of filtered offsets and unread counts.
   if (
@@ -590,8 +601,9 @@ async function load(append = false, force = false) {
     if (current !== generation) return;
     const next = merge(append ? entries.value : [], page.items);
     if (
-      (!page.items.length && page.offset < page.total) ||
+      (!page.omitted && !page.items.length && page.offset < page.total) ||
       (append &&
+        !page.omitted &&
         next.length === entries.value.length &&
         page.offset < page.total)
     )
@@ -609,6 +621,11 @@ async function load(append = false, force = false) {
           cats.find((c) => c.id === category.value?.id) ?? category.value;
     }
     if (!append) retiredMatches = 0;
+    retiredMatches += page.omitted ?? 0;
+    if (page.omitted) {
+      void meaninglessList.value?.refresh(true);
+      void failures.value?.refresh(true);
+    }
     const cursor = retiredMatches + offset.value;
     total.value = page.total + entries.value.length - cursor;
     hasMore.value = cursor < page.total;
@@ -1040,11 +1057,21 @@ onUnmounted(() => {
         <button
           v-if="translated"
           :disabled="blocked"
-          :aria-pressed="showingFailures"
-          @click="openFailures"
+          :aria-pressed="showingFailures && !showingMeaningless"
+          @click="openFailures()"
         >
           <Languages />Failed translations<sup v-if="failureCount">{{
             failureCount
+          }}</sup>
+        </button>
+        <button
+          v-if="translated"
+          :disabled="blocked"
+          :aria-pressed="showingFailures && showingMeaningless"
+          @click="openFailures(true)"
+        >
+          <FileQuestion />Meaningless<sup v-if="meaninglessCount">{{
+            meaninglessCount
           }}</sup>
         </button>
       </LibraryManager>
@@ -1064,14 +1091,24 @@ onUnmounted(() => {
         <button
           v-if="translated"
           :disabled="blocked"
-          :aria-pressed="showingFailures"
-          @click="openFailures"
+          :aria-pressed="showingFailures && !showingMeaningless"
+          @click="openFailures()"
         >
           <Languages />Failed translations<sup v-if="failureCount">{{
             failureCount
           }}</sup>
         </button>
 
+        <button
+          v-if="translated"
+          :disabled="blocked"
+          :aria-pressed="showingFailures && showingMeaningless"
+          @click="openFailures(true)"
+        >
+          <FileQuestion />Meaningless<sup v-if="meaninglessCount">{{
+            meaninglessCount
+          }}</sup>
+        </button>
         <button
           v-for="c in categories"
           :key="c.id"
@@ -1254,10 +1291,20 @@ onUnmounted(() => {
     <FailedTranslations
       v-if="translated"
       ref="failures"
-      :open="showingFailures"
+      :open="showingFailures && !showingMeaningless"
       :api="api"
       @count="failureCount = $event"
       @resolved="resolvedFailure"
+    />
+    <FailedTranslations
+      v-if="translated"
+      ref="meaninglessList"
+      meaningless
+      :prior="failureCount"
+      :open="showingFailures && showingMeaningless"
+      :api="api"
+      @count="meaninglessCount = $event"
+      @resolved="failures?.refresh(true)"
     />
     <main v-show="!showingFailures">
       <p v-if="playbackReview" class="meta">

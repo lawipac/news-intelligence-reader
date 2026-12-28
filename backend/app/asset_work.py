@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 from . import mandarin
 from .audio_cache import signature
+from .meaning import require_text
 from .translation import Job
 
 Mode = Literal["english", "translation", "mandarin", "bilingual"]
@@ -138,6 +139,7 @@ class AssetWork:
 
     async def generate_asset(self, i, asset, force, priority, allowed):
         a = self.a
+        require_text(a.items[i])
         t = self.translations
         if asset == "text":
             state = t.status(i)

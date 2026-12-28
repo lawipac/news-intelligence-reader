@@ -23,6 +23,7 @@ from . import audio, config, history, listening, mandarin, translation, write_po
 from . import entry_service as service
 from . import miniflux as mf
 from .live_miniflux import DevelopmentReader, IdentityError, offline_source
+from .meaning import readable
 from .miniflux_writer import Writer
 
 root = Path(__file__).resolve().parents[2]
@@ -518,6 +519,7 @@ async def entries(
         current_audio().remember(page.items)
     if translation_enabled():
         translator(request).remember(page.items)
+        return readable(page)
     return page
 
 
@@ -536,6 +538,7 @@ async def detail(request: Request, entry_id: int):
         current_audio().remember([item])
     if translation_enabled():
         translator(request).remember([item])
+        translator(request).check_visible(entry_id)
     return item
 
 

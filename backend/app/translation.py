@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field, PositiveInt
 
 from .dispatch import Dispatcher
+from .meaning import REASON, meaningless
 
 PRIMARY = "Qwen3-8B"
 Model = Literal["Qwen3-8B", "HY-MT1.5-7B"]
@@ -66,6 +67,9 @@ class Translations:
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS meaningless_entries(
+          article INTEGER PRIMARY KEY, source TEXT NOT NULL,
+          detected INTEGER NOT NULL, removed INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS translation_failures(
           article INTEGER PRIMARY KEY, source TEXT NOT NULL,
           failed INTEGER NOT NULL, reason TEXT NOT NULL);
@@ -95,12 +99,38 @@ class Translations:
             pair = (item.title.strip(), item.excerpt.strip())
             self.items[item.id] = (digest(["en", "zh-Hans", *pair]), pair)
 
+        stubs = [
+            (item.id, self.items[item.id][0], int(time.time() * 1000))
+            for item in items
+            if meaningless(*self.items[item.id][1])
+        ]
+        with self.db:
+            if self.db.execute("SELECT 1 FROM meaningless_entries LIMIT 1").fetchone():
+                self.db.executemany(
+                    "DELETE FROM meaningless_entries WHERE article=? AND source<>?",
+                    [(item.id, self.items[item.id][0]) for item in items],
+                )
+            if stubs:
+                self.db.executemany(
+                    "INSERT OR IGNORE INTO meaningless_entries(article,source,detected) VALUES(?,?,?)",
+                    stubs,
+                )
+                self.db.executemany(
+                    "DELETE FROM translation_failures WHERE article=?",
+                    [(i,) for i, _, _ in stubs],
+                )
         if self.db.execute("SELECT 1 FROM translation_failures LIMIT 1").fetchone():
             with self.db:
                 self.db.executemany(
                     "DELETE FROM translation_failures WHERE article=? AND source<>?",
                     ((item.id, self.items[item.id][0]) for item in items),
                 )
+
+    def check_visible(self, i):
+        if self.db.execute(
+            "SELECT 1 FROM meaningless_entries WHERE article=? AND removed=1", (i,)
+        ).fetchone():
+            raise HTTPException(404, "Deleted from Reader")
 
     def current(self, i, source):
         if i not in self.items or self.items[i][0] != source:
@@ -131,7 +161,10 @@ class Translations:
                     data["active"] = record
                     if not history:
                         break
-        if not data["active"]:
+        if meaningless(*self.items[i][1]):
+            data["failure"] = REASON
+            data["meaningless"] = True
+        elif not data["active"]:
             failure = self.db.execute(
                 "SELECT reason FROM translation_failures WHERE article=? AND source=?",
                 (i, source),
@@ -318,7 +351,8 @@ class Translations:
             self.pending.pop(i, None)
 
     async def submit(self, i, j, authorized, *, admission=None):
-        self.current(i, j.source)
+        if meaningless(*self.current(i, j.source)):
+            raise HTTPException(422, REASON)
         if not j.force and self.status(i)["active"]:
             return self.status(i, True)
         # Audio uses 0–2 for playback, 3–4 for preparation.
@@ -359,6 +393,37 @@ def routes(service, authorize):
             "count": s.db.execute("SELECT count(*) FROM versions").fetchone()[0],
             "size": s.path.stat().st_size,
         }
+
+    @api.get("/meaningless")
+    async def stubs(request: Request, offset: int = Query(0, ge=0)):
+        db = service(request).db
+        rows = db.execute(
+            "SELECT article AS id,source,detected AS failed FROM meaningless_entries WHERE removed=0 ORDER BY detected DESC,article DESC LIMIT 10 OFFSET ?",
+            (offset,),
+        )
+        return {
+            "items": [dict(row, reason=REASON) for row in rows],
+            "total": db.execute(
+                "SELECT count(*) FROM meaningless_entries WHERE removed=0"
+            ).fetchone()[0],
+        }
+
+    @api.delete("/meaningless/{i}")
+    async def remove_stub(
+        request: Request, i: PositiveInt, source: str = Query(pattern="^[a-f0-9]{64}$")
+    ):
+        s = service(request)
+        if not authorize(request, s)():
+            raise HTTPException(403)
+        if not meaningless(*s.current(i, source)):
+            raise HTTPException(409, "Article has changed")
+        with s.db:
+            if not s.db.execute(
+                "UPDATE meaningless_entries SET removed=1 WHERE article=? AND source=? AND removed=0",
+                (i, source),
+            ).rowcount:
+                raise HTTPException(409, "Refresh the category")
+        return {"removed": True}
 
     @api.get("/failures")
     async def failures(request: Request, offset: int = Query(0, ge=0)):

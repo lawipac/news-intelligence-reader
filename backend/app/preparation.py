@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from .asset_work import ASSETS, SCHEMA, AssetWork, Mode
 from .audio_cache import signature
+from .meaning import REASON, skipped
 from .scheduling import Schedule, Scheduling
 from .studio_status import probe
 
@@ -173,6 +174,9 @@ class Preparation(AssetWork, Scheduling):
             raise HTTPException(422, "Confirm replacement count")
         if any(i not in self.a.items for i in ids):
             raise HTTPException(409, "Reload articles first")
+        ids = [i for i in ids if not skipped(self.a.items[i])]
+        if not ids:
+            raise HTTPException(422, REASON)
         if selection.mode != "english" and not self.translations:
             raise HTTPException(403, "Bilingual preparation unavailable")
         replacement = selection.replacement or selection.mode

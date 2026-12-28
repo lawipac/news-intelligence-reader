@@ -1,0 +1,578 @@
+--- a/quality.py
++++ b/quality.py
+@@ -1,7 +1,10 @@
++import re
++import unicodedata
++from collections import Counter
++from decimal import Decimal
++
+ from news_numbers import ZH, align
+-import re, unicodedata
+-from decimal import Decimal
+-from collections import Counter
++from quantities import exact_counts, paired, source_forms
+ 
+ PRIMARY = 1  # Database IDs remain Tencent=0, Qwen=1.
+ DEFAULTS = {
+@@ -236,6 +239,10 @@
+ 
+ 
+ def numeric_match(source, text):
++    forms = paired(source_forms(source), text)
++    if forms is None:
++        return False
++    source, text = forms
+     calendar = align_calendar(source, text)
+     if calendar is None:
+         return False
+@@ -281,7 +288,7 @@
+     right = normalize_dates(text, False)
+     if numbers(left) == numbers(right) and "百分之" not in text:
+         return True
+-    return numbers(left) == numbers(normalize_target(right)) or (
++    return exact_counts(left,right,numbers) or numbers(left) == numbers(normalize_target(right)) or (
+         left == source and numbers(source) == numbers(normalize_target(text))
+     )
+ 
+@@ -300,6 +307,10 @@
+     errors = []
+     for source, key in zip(pair, ("title", "excerpt")):
+         text = result[key]
++        if key == "excerpt" and source in ("[...]", "[…]", "...", "…"):
++            if text != source:
++                errors.append("Unexpected formatting")
++            continue
+         if not re.search("[一-鿿]", text):
+             errors.append("Missing Chinese text")
+         if (
+--- a/recovery.py
++++ b/recovery.py
+@@ -3,7 +3,8 @@
+ import re
+ 
+ from news_numbers import normalize
+-from quality import issues, normalize_source
++from quality import issues, normalize_source, numbers, numeric_match
++from quantities import retry_forms
+ 
+ 
+ def hints(pair, terms):
+@@ -46,6 +47,15 @@
+ 
+ 
+ def recover(infer, m, pair, terms):
++    # A publisher omission marker has no words to translate. Use the same
++    # two-field inference schema as headline-only input, preserving the marker.
++    if pair[1] in ("[...]", "[…]", "...", "…") and pair[0] != pair[1]:
++        result = recover(infer, m, [pair[0], pair[0]], terms)
++        result["excerpt"] = pair[1]
++        problems = issues(pair, result, terms)
++        if problems:
++            raise ValueError(", ".join(problems))
++        return result
+     guidance = hints(pair, terms)
+     original = pair
+     pair = [normalize(field) for field in original]
+@@ -68,13 +78,28 @@
+             result = {"title": first["title"], "excerpt": second}
+         else:
+             retry = (
+-                [normalize_source(field) for field in pair]
++                [normalize_source(retry_forms(field)) for field in pair]
+                 if "Check numeric values" in failures
+                 else pair
+             )
+             result = infer(m, retry, guidance, strict=True)
+             attempts += 1
+         problems = issues(original, result, terms)
++        # Only retry a misaligned field once. A headline can supply a count
++        # that the excerpt does not actually contain (or vice versa).
++        if (
++            problems == ["Check numeric values"]
++            and attempts == 2
++            and pair[0] != pair[1]
++            and (numbers(result["title"]) & numbers(result["excerpt"]))
++        ):
++            for index, key in enumerate(("title", "excerpt")):
++                if not numeric_match(original[index], result[key]):
++                    field = normalize_source(retry_forms(pair[index]))
++                    isolated = [field, field] if index == 0 else ["News", field]
++                    result[key] = infer(m, isolated, guidance, strict=True)[key]
++                    attempts += 1
++            problems = issues(original, result, terms)
+         if problems:
+             raise ValueError(", ".join(problems))
+     return dict(result, attempts=attempts, policy="3D.13")
+--- /dev/null
++++ b/quantities.py
+@@ -0,0 +1,308 @@
++"""Lossless surface forms for news quantities. Never edit cached or displayed source."""
++
++import re
++
++from news_numbers import EN, ZH
++
++DIGITS = r"\d+(?:,\d{3})*(?:\.\d+)?"
++WORD = re.compile(
++    r"\b(" + "|".join(sorted(EN, key=len, reverse=True)).replace(" ", "[ -]") + r")\b",
++    re.IGNORECASE,
++)
++HAN = r"[零一二两三四五六七八九十百]"
++SCALE_ALIAS = {"mn": "million", "bn": "billion", "tn": "trillion"}
++PLURAL = r"(?:years?|months?|days?|weeks?|hours?|minutes?|seconds?|times|people|countries|cities|companies|states|banks|years?[- ]old|positions?|spots?|seasons?|places?|quarters?|grams?|kilograms?|million|billion|trillion|percent|per cent|of the|out of)"
++
++
++def source_forms(s):
++    s = re.sub(
++        WORD.pattern + r"(?= (?:per cent|percent|million|billion|trillion)\b)",
++        lambda m: EN[m[1].lower().replace("-", " ")],
++        s,
++        flags=re.IGNORECASE,
++    )
++    # Avoid ambiguous lowercase m (metres) unless a count or currency follows.
++    s = re.sub(
++        rf"({DIGITS})-(?=(?:million|billion|trillion)\b)",
++        r"\1 ",
++        s,
++        flags=re.IGNORECASE,
++    )
++    s = re.sub(
++        rf"(?<![\w.])({DIGITS})\s*(mn|bn|tn)\b",
++        lambda m: m[1] + " " + SCALE_ALIAS[m[2].lower()],
++        s,
++        flags=re.IGNORECASE,
++    )
++    s = re.sub(
++        rf"((?:[$£€]|\b(?:Rmb|CNY|USD|GBP|EUR|AUD))\s*{DIGITS})\s*([Tt]|[Bb][Nn])\b",
++        lambda m: m[1] + (" trillion" if m[2].lower() == "t" else " billion"),
++        s,
++    )
++    s = re.sub(rf"(?<![\w.])({DIGITS})M(t|oz)\b", r"\1 million \2", s)
++    s = re.sub(
++        rf"(?<![\w.])({DIGITS})[mM](?=\s+(?:euros?|dollars?|canaries|email addresses|laser diodes|emails?|records?|users?|accounts?|messages?|people|customers?)\b)",
++        r"\1 million",
++        s,
++    )
++    s = re.sub(r"\b(\d+\.\d+) out of (\d+)\b", r"\1 / \2", s)
++    s = re.sub(
++        r"\b(\d+) in (\d{1,2})\b",
++        lambda m: m[1] + " out of " + m[2] if 0 < int(m[1]) < int(m[2]) else m[0],
++        s,
++    )
++    s = re.sub(r"\b([1-9]\d*)-Door\b", r"\1 doors", s)
++    s = re.sub(
++        r"\b(Twenty|twenty) (twenty-[a-z]+)\b(?= was the year)",
++        lambda m: (
++            "20" + EN[m[2].replace("-", " ")] if m[2].replace("-", " ") in EN else m[0]
++        ),
++        s,
++    )
++    s = re.sub(r"\b(\d+)K(?= (?:devices|users|customers|people)\b)", r"\1 thousand", s)
++    s = re.sub(r"\b(\d+)kph\b", r"\1 km/h", s)
++    s = re.sub(
++        r"\b(\d+(?:\.\d+)?)m\b(?= (?:at |gold zone|grading |from drilling|intercept|zone|interval|@|averaging ))",
++        r"\1 metres",
++        s,
++    )
++    return s
++
++
++def digit_words(s):
++    def sub(m):
++        value = EN[m[1].lower().replace("-", " ")]
++        tail = s[m.end() :]
++        if re.match(r"[- ]" + PLURAL + r"\b", tail, re.IGNORECASE) or (
++            int(value) >= 2
++            and re.match(r" [a-zA-Z]+", tail)
++            and not re.match(r" (?:in|out)\b", tail)
++        ):
++            return value
++        return m[0]
++
++    s = re.sub(
++        r"\b(just|only|than|from|to|with|and) (\w+) in\b",
++        lambda m: m[1] + " " + EN.get(m[2].lower(), m[2]) + " in",
++        s,
++        flags=re.IGNORECASE,
++    )
++    return WORD.sub(sub, s)
++
++
++def count_forms(s, articles=True):
++    # Exclude partial compounds, weekdays and lexical 一 in ordinary prose.
++    return re.sub(
++        rf"(?<![\d千万亿点{HAN[1:-1]}])(?!零部件)({HAN}{{1,3}})(?=年|周年|部|阶段|个|名|位|件|项|篇|家|只|人|辆|艘|次|座|大|款|季|期|份|强|岁|天|分钟|小时|个月|倍|周|星|门|频道|国|种|笔|条|枚|级|颗|万|亿|$)",
++        lambda m: (
++            m[0]
++            if not articles
++            and m[1] == "一"
++            and not s[m.end() :].startswith(("年", "周年", "亿", "万"))
++            else ZH.get(m[1], m[1])
++        ),
++        s,
++    )
++
++
++def exact_counts(source, text, numbers):
++    # Only admit a complete field match, including repeated counts.
++    english = digit_words(source)
++    # Rank lists may mix ordinal digits, written ranks and cardinal totals.
++    rank_words = (
++        "first",
++        "second",
++        "third",
++        "fourth",
++        "fifth",
++        "sixth",
++        "seventh",
++        "eighth",
++        "ninth",
++        "tenth",
++    )
++    ranks = re.sub(
++        r"\b("
++        + "|".join(rank_words)
++        + r")\b(?![- ](?:time|half|quarter|year|day|week|month|hand|party|round)\b)",
++        lambda m: str(rank_words.index(m[0].lower()) + 1),
++        english,
++        flags=re.IGNORECASE,
++    )
++    ranked = re.sub(
++        r"第([一二三四五六七八九十]+)(?![一二三四五六七八九十百千万亿])",
++        lambda m: "第" + ZH.get(m[1], m[1]),
++        text,
++    )
++    if ranks != english and numbers(ranks) in (
++        numbers(ranked),
++        numbers(count_forms(ranked, False)),
++    ):
++        return True
++    if re.search(r"\b(?:top|first|second|third)\b", source, re.IGNORECASE):
++        # Mixed ranking tables often use words for all levels except the year.
++        expanded = re.sub(
++            r"\b(first|second|third) (place|spot|position)\b",
++            lambda m: (
++                str(("first", "second", "third").index(m[1].lower()) + 1) + " " + m[2]
++            ),
++            english,
++            flags=re.IGNORECASE,
++        )
++        if numbers(expanded) == numbers(count_forms(ranked, False)):
++            return True
++    for alternative in (source, english):
++        if numbers(alternative) == numbers(count_forms(text, False)):
++            return True
++    chinese = count_forms(text)
++    return numbers(english) == numbers(chinese) or (
++        english != source and numbers(english) == numbers(text)
++    )
++
++
++def paired(source, text):
++    if re.search(r"\ba (?:\w+ ){0,2}year\b", source, re.IGNORECASE):
++        text = text.replace("的一年", "的年")
++    # Handle explicit scores such as 45分（满分100分）without accepting a missing maximum.
++    for match in re.finditer(r"\b(\d+) out of (\d+)\b", source):
++        part, total = match.groups()
++        pattern = rf"(?<![\d.]){part}分\s*[（(]满分\s*{total}分[）)]"
++        text = re.sub(pattern, part + "/" + total, text, count=1)
++    if re.search(r"\b(?:for )?(?:every|each) share\b", source, re.IGNORECASE):
++        text = re.sub(r"每(持有)?1股", r"每\1股", text)
++    ordinal = (
++        "first",
++        "second",
++        "third",
++        "fourth",
++        "fifth",
++        "sixth",
++        "seventh",
++        "eighth",
++        "ninth",
++        "tenth",
++    )
++    change = r"\bfrom (" + "|".join(ordinal) + r") to (" + "|".join(ordinal) + r")\b"
++    if re.search(change, source, re.IGNORECASE):
++        source = re.sub(
++            change,
++            lambda m: (
++                f"from {ordinal.index(m[1].lower()) + 1} to {ordinal.index(m[2].lower()) + 1}"
++            ),
++            source,
++            flags=re.IGNORECASE,
++        )
++        text = re.sub(
++            r"第([一二三四五六七八九十]+)(?![一二三四五六七八九十百千万亿])",
++            lambda m: "第" + ZH.get(m[1], m[1]),
++            text,
++        )
++    if re.search(r"\bNo\.? 1\b", source) and "榜首" in text:
++        source, n = re.subn(r"\bNo\.? 1\b", "top", source, count=1)
++        if n:
++            text = text.replace("榜首", "首位", 1)
++    # A clock time is a single value. Reject an explicitly inverted period.
++    for hour, minute, period in re.findall(
++        r"\b(\d{1,2})[:.](\d\d)\s*([ap]m)\b", source, re.IGNORECASE
++    ):
++        if not 1 <= int(hour) <= 12 or int(minute) > 59:
++            continue
++        opposite = "下午|晚上" if period.lower() == "am" else "上午|早上"
++        if re.search(rf"(?:{opposite})\s*0?{hour}(?:[:：点时])", text):
++            return None
++    # Names and technical units can contain digits unrelated to a count.
++    for term, alias in (
++        (r"0-days?", r"零日|零天|0日|0-day[s]?"),
++        (r"CO\s*[2₂]", r"二氧化碳|CO2|CO₂"),
++        (r"2FA", r"双因素认证|双重认证|两步验证|2FA"),
++        (r"km²", r"平方公里|平方千米|km²"),
++        (r"(?:mi²|miles²)", r"平方英里|mi²"),
++        (r"24/7", r"全天候|昼夜不停|全天不间断|24/7"),
++    ):
++        pattern = rf"(?<![A-Za-z0-9])(?:{term})(?![A-Za-z0-9])"
++        n = len(re.findall(pattern, source, re.IGNORECASE))
++        if n:
++            converted, count = re.subn(
++                rf"(?<![0-9])(?:{alias})(?![0-9])",
++                " ",
++                text,
++                count=n,
++                flags=re.IGNORECASE,
++            )
++            if n == count:
++                source, text = (
++                    re.sub(pattern, " ", source, flags=re.IGNORECASE),
++                    converted,
++                )
++    # Modal verbs and surnames are not calendar tokens. Never consume a dated May.
++    source = re.sub(
++        r"\bMay(?= (?:have|be|not|cause|help|we|you|I|they|it)\b)|(?:^|(?<=[.!?] ))May(?= [a-z]+ (?:be|come|return)\b)",
++        "may",
++        source,
++    )
++    if re.search(r"·梅|与梅|(?<![A-Za-z])May(?![A-Za-z])", text):
++        source = re.sub(r"\b([A-Z][a-z]+(?: and)?) May\b(?![ ,]+\d)", r"\1 may", source)
++    if re.search(
++        r"\b(?:part|phase|chapter)\s+(?:[IVX]+|\d+|[a-z]+)\b", source, re.IGNORECASE
++    ):
++        text = re.sub(
++            r"第([一二三四五六七八九十]+)(?=阶段|章|部分|期|部)",
++            lambda m: "第" + ZH.get(m[1], m[1]),
++            text,
++        )
++        source = re.sub(
++            r"\b(part|chapter|phase) (\w+)\b",
++            lambda m: m[1] + " " + EN.get(m[2].lower(), m[2]),
++            source,
++            flags=re.IGNORECASE,
++        )
++    if re.search(
++        r"\b(?:top[- ]|No\.?\s*|Season |S|Phase )\d+|#\d+", source, re.IGNORECASE
++    ):
++        text = re.sub(
++            r"(?<=前)([一二三四五六七八九十]+)(?![一二三四五六七八九十百千万亿])",
++            lambda m: ZH.get(m[1], m[1]) + " ",
++            text,
++        )
++    if re.search(r"\bNo\.?\s*\d+|#\d+|\b(?:ranks?|ranked)\b", source, re.IGNORECASE):
++        text = re.sub(
++            r"第([一二三四五六七八九十]+)(?![一二三四五六七八九十百千万亿])",
++            lambda m: "第" + ZH.get(m[1], m[1]),
++            text,
++        )
++    if re.search(r"\bkilowatts?\b", source, re.IGNORECASE):
++        text = text.replace("千瓦", "kW")
++    if re.search(r"\bQ[1-4]\b", source):
++        text = re.sub(r"第([一二三四])季度", lambda m: "Q" + ZH[m[1]], text)
++    if re.search(r"\b(?:No\.?\s*|Season |S)\d+\b", source, re.IGNORECASE):
++        text = re.sub(
++            r"第([一二三四五六七八九十]+)(?=季|名|位|钢琴)",
++            lambda m: ZH.get(m[1], m[1]),
++            text,
++        )
++    if re.search(r"\b\d+[:.]\d\d\s*[ap]m\b", source, re.IGNORECASE):
++
++        def clock(m):
++            hour, minute, period = m.groups()
++            if not 1 <= int(hour) <= 12 or int(minute) > 59:
++                return m[0]
++            military = int(hour) % 12 + (12 if period.lower() == "pm" else 0)
++            pattern = rf"(?<!\d)0?{military}:{minute}(?!\d)"
++            if re.search(pattern, text):
++                return f"{military}:{minute}"
++            if minute == "00" and re.search(rf"(?<!\d){hour}[点时](?!\d)", text):
++                return hour
++            return hour + ":" + minute
++
++        source = re.sub(
++            r"\b(\d{1,2})[:.](\d\d)\s*([ap]m)\b", clock, source, flags=re.IGNORECASE
++        )
++    return source, text
++
++
++def retry_forms(s):
++    s = source_forms(s)
++    s = re.sub(r"\bmillion t\b", "million tonnes", s)
++    s = re.sub(r"\bmillion oz\b", "million ounces", s)
++    s = re.sub(r"\b(\d+) out of \1\b", r"\1/\1", s)
++    return digit_words(s)
+--- /dev/null
++++ b/test_quantities.py
+@@ -0,0 +1,159 @@
++import pytest
++
++from quality import numeric_match
++from recovery import recover
++
++
++@pytest.mark.parametrize(
++    "source,good,bad",
++    [
++        ("2.4mn jobs", "240万个岗位", "24万个岗位"),
++        ("$2T", "2万亿美元", "2亿美元"),
++        ("£4 bn", "40亿英镑", "4亿英镑"),
++        ("1.5-million-tonne", "150万吨", "15万吨"),
++        ("2.3Moz", "230万盎司", "23万盎司"),
++        ("4.8Mt", "480万吨", "48万吨"),
++        ("250K devices", "25万台设备", "250台设备"),
++        ("50M users", "5000万用户", "500万用户"),
++        ("3m at 4g/t", "3米，每吨4克", "300万盎司，每吨4克"),
++        ("9.2 out of 10", "满分10分得9.2分", "满分10分得9.3分"),
++        ("1 in 10", "十分之一", "十分之二"),
++        ("two years", "两年", "三年"),
++        ("eleven companies", "11家公司", "12家公司"),
++        ("forty-two states", "42个州", "2个州"),
++        ("six per cent", "6%", "6"),
++        ("Top 10", "前十名", "前九名"),
++        ("5-star", "五星级", "四星级"),
++        ("Q3 2027", "2027年第三季度", "2027年第四季度"),
++        ("7:00 am", "早上7点", "早上8点"),
++        ("10:55 pm", "22:55", "22:56"),
++        ("4.50pm", "下午4点50分", "下午4点59分"),
++        ("600 kilowatts", "600千瓦", "6000千瓦"),
++        ("CO 2 in 2024", "2024年的二氧化碳", "2023年的二氧化碳"),
++        ("2FA on 4 accounts", "4个账户双因素认证", "5个账户双因素认证"),
++        ("0-day in 2026", "2026年的零日漏洞", "2025年的零日漏洞"),
++        ("24/7 in 4 cities", "4座城市全天候", "3座城市全天候"),
++        ("two years in 2020", "2020年的两年", "2019年的两年"),
++        ("100 years", "百年", "十年"),
++        ("3mn and 3mn", "300万和300万", "300万"),
++        ("May 2026", "2026年5月", "2026年"),
++    ],
++)
++def test_equivalence(source, good, bad):
++    assert numeric_match(source, good)
++    assert not numeric_match(source, bad)
++
++
++def test_retry_and_revalidate():
++    def infer(model, pair, terms, strict):
++        if strict:
++            assert pair[0] == "6 metres at 2g/t"
++            return {"title": "6米，每吨2克", "excerpt": "消息"}
++        return {"title": "600万盎司，每吨2克", "excerpt": "消息"}
++
++    assert recover(infer, 1, ["6m at 2g/t", "News"], {})["attempts"] == 2
++
++
++@pytest.mark.parametrize(
++    "s,z",
++    [
++        ("Ava May opens a shop", "艾娃·梅开店"),
++        ("May have closed", "可能已经关门"),
++        ("Part Three", "第三部"),
++        ("Phase I review", "第一阶段审查"),
++        ("Top 10", "前十"),
++        ("two years ago", "上一次是两年前"),
++        ("one year later", "一家店开业一年后"),
++        ("CO 2 emissions", "二氧化碳排放"),
++    ],
++)
++def test_contexts(s, z):
++    assert numeric_match(s, z)
++    assert not numeric_match(s, z + "2024")
++
++
++@pytest.mark.parametrize(
++    "s,z",
++    [
++        ("In May 2026", "2026年"),
++        ("May 7", "7日"),
++        ("May 2025", "2025年6月"),
++        ("0-day", "普通漏洞"),
++        ("500m race", "5亿米比赛"),
++        ("20m at 4g/t", "20万米，每吨4克"),
++        ("€3mn", "3欧元"),
++        ("Top 10", "前十一名"),
++        ("100%", "全部"),
++    ],
++)
++def test_do_not_drop(s, z):
++    assert not numeric_match(s, z)
++
++
++def test_units_and_time():
++    assert not numeric_match("7:00 am", "下午7点")
++    assert numeric_match("one million", "100万")
++    assert not numeric_match("one million", "100")
++    assert numeric_match("six percent", "百分之六")
++    assert not numeric_match("six percent", "百分之七")
++    assert not numeric_match("three billion", "销售额增长")
++
++
++def test_no_leakage_between_fields():
++    calls = []
++
++    def infer(model, pair, terms, strict):
++        calls.append(pair)
++        return {
++            "title": "3万",
++            "excerpt": "消息" if pair == ["News", "Report"] else "3万条消息",
++        }
++
++    result = recover(infer, 1, ["30,000", "Report"], {})
++    assert result["excerpt"] == "消息"
++    assert len(calls) == 3
++    assert result["attempts"] == 3
++
++
++def test_named_month_and_parts():
++    assert numeric_match("Visit Mira May today", "参观Mira May基地")
++    assert numeric_match("News. May peace be restored", "新闻。愿和平恢复")
++    assert numeric_match("Two years of parts", "两年的零部件")
++    assert not numeric_match("May 2026", "Mira May在2026年")
++
++
++@pytest.mark.parametrize(
++    "source,good,bad",
++    [
++        ("From fourth to second", "从第四名到第二名", "从第四名到第三名"),
++        ("one gram", "1克", "10克"),
++        ("49 out of 100", "49分（满分100分）", "49分（满分90分）"),
++        ("Shares: 2.1 for every share", "每持有1股获得2.1股", "每持有2股获得2.1股"),
++        ("A tough year for top 10", "艰难的一年，前十名", "艰难的一年，前九名"),
++        ("12 in Europe and seven in Asia", "欧洲12个，亚洲7个", "欧洲12个，亚洲8个"),
++    ],
++)
++def test_mixed_context(source, good, bad):
++    assert numeric_match(source, good)
++    assert not numeric_match(source, bad)
++
++
++def test_rank_alias():
++    assert numeric_match("No. 1 with seven votes", "以7票位居榜首")
++    assert not numeric_match("No. 2 with seven votes", "以7票位居榜首")
++    assert not numeric_match("No. 1 with seven votes", "以6票位居榜首")
++
++
++@pytest.mark.parametrize("marker", ["[...]", "[…]", "...", "…"])
++def test_placeholder(marker):
++    from quality import issues
++
++    def infer(model, pair, terms, strict):
++        assert pair == ["7 stores", "7 stores"]
++        return {"title": "7家商店", "excerpt": "7家商店"}
++
++    result = recover(infer, 1, ["7 stores", marker], {})
++    assert result["excerpt"] == marker
++    assert issues(["7 stores", marker], {"title": "7家商店", "excerpt": "其他内容"}, {})
++    assert issues(["7 stores", "Real news"], result, {})
++    assert issues(["Identifier", ""], {"title": "abc123", "excerpt": ""}, {})

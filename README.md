@@ -1,6 +1,13 @@
 # News Intelligence Reader
 
-## Phase 3H completed · Reader v3H.25 and Mandarin Voice Studio v3H.21
+## Phase 3H completed · Reader v3H.26 and Mandarin Voice Studio v3H.21
+
+### v3H.26 achievements and checklist
+
+- [x] Activate the per-account **Meaningless** category on port 8080 for all users. Skip translation and all narration for empty feed stubs.
+- [x] Verify both affected entries in the live interface, confirm their subsequent absence upstream and clean up only the corresponding Reader records.
+- [x] Record the Translation Studio numerical validation fixes and the [verification results and maintenance procedure](docs/RELEASES_3H26_27.md).
+- [x] Verify the **v3H.27 limitation**. Miniflux 2.3.5 cannot delete individual articles via REST. **Delete from Reader** remains local. No permanent deletion feature shipped.
 
 ### v3H.23–v3H.25 achievements and checklist
 

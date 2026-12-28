@@ -6,6 +6,8 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 
+from .meaning import require_text
+
 
 class Ref(BaseModel, extra="forbid"):
     id: int = Field(gt=0, lt=2**53)
@@ -61,6 +63,7 @@ def routes(current, read_page, read_entry):
         offset = 0
         total = None
         changed = False
+        omitted = 0
         for _ in range(6):
             page = await read_page(
                 request, view, category, min(100, limit - len(seen)), offset
@@ -70,13 +73,15 @@ def routes(current, read_page, read_entry):
             changed |= total != page.total
             for item in page.items:
                 seen.setdefault(item.id, item.title)
-            offset += len(page.items)
-            if not page.items or offset >= total or len(seen) >= limit:
+            omitted += getattr(page, "omitted", 0)
+            consumed = len(page.items) + getattr(page, "omitted", 0)
+            offset += consumed
+            if not consumed or offset >= total or len(seen) >= limit:
                 break
         return {
             "rows": [{"id": i, "title": title} for i, title in seen.items()],
-            "total": total,
-            "partial": changed or len(seen) != total,
+            "total": max(0, total - omitted),
+            "partial": changed or len(seen) != total - omitted,
             "limit": limit,
         }
 
@@ -118,6 +123,7 @@ def routes(current, read_page, read_entry):
         if not saved or not any(row.id == entry_id for row in saved.rows):
             raise HTTPException(404, "Article unavailable")
         item = await read_entry(request, entry_id)
+        require_text(item)
         return {"id": item.id, "title": item.title}
 
     return router

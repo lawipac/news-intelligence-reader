@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from . import history, mandarin
 from .audio_cache import Cache, Preferences, briefing, signature
 from .dispatch import Dispatcher
+from .meaning import require_text
 from .preparation import Preparation, preparation_routes
 
 
@@ -233,6 +234,7 @@ class Audio:
     def submit(self, item, force, priority=None):
         if priority is None:
             priority = 1 if force else 0
+        require_text(item)
         key, q, fallback = briefing(item, self.cache.p)
         if not re.search("[a-zA-Z]", q["input"]) and (
             force or not self.cache.lookup(key)
@@ -243,6 +245,7 @@ class Audio:
         return self.enqueue(item, force, priority, key, q, fallback)
 
     def enqueue(self, item, force, priority, key, q, fallback=False, authorized=None):
+        require_text(item)
         if key in self.pending:
             active = next(
                 j
@@ -416,6 +419,7 @@ def routes(current):
         a = current()
         # Let playback use the last good recording during an explicit replacement.
         if entry_id in a.items:
+            require_text(a.items[entry_id])
             key = signature(entry_id, a.cache.p.headline)
             if key in a.pending:
                 row = a.cache.lookup(key)

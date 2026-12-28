@@ -1,0 +1,65 @@
+--- a/quality.py
++++ b/quality.py
+@@ -62,7 +62,20 @@
+ )
+ 
+ 
++# Only correct a scale following an explicit currency and numeric amount.
++FINANCIAL_UNIT = re.compile(
++    r"((?:[$£€]|\b(?:USD|AUD|GBP|EUR)\s*)\s*\d+(?:,\d{3})*(?:\.\d+)?)\s*"
++    r"(milion|milllion|bilion|billlion|trilion|trilllion|mn|bln|mln)\b", re.I
++)
++
++
+ def normalize_source(text):
++    text = FINANCIAL_UNIT.sub(
++        lambda m: m[1] + " " + {"m": "million", "b": "billion", "t": "trillion"}[m[2][0].lower()],
++        text,
++    )
++    text = re.sub(r"(?<=\d)\s*per[ -]+cent\b|(?<=\d)\s*percent\b", "%", text, flags=re.I)
++    text = re.sub(r"(?<=\d)\s*％", "%", text)
+     text = MONEY.sub(lambda m: m[1] + " " + SUFFIX[m[2].lower()], text)
+ 
+     text = SCALED_COUNT.sub(lambda m: m[1] + " " + SUFFIX[m[2].lower()], text)
+@@ -316,6 +329,7 @@
+         for marker, pattern in [
+             ("A$", r"澳元|澳币|澳大利亚元|A\$"),
+             ("US$", r"美元|美金|US\$"),
++            ("€", r"欧元|欧币|€"),
+             ("£", r"英镑|£"),
+         ]:
+             if marker in source and not re.search(pattern, text):
+--- /dev/null
++++ b/test_financial.py
+@@ -0,0 +1,31 @@
++import pytest
++from quality import numeric_match, issues, normalize_source
++from recovery import recover
++
++
++@pytest.mark.parametrize("source,target", [
++    ("$2 bilion", "20亿美元"), ("€1.91 billion", "19.1亿欧元"),
++    ("£3 milion", "300万英镑"), ("USD 4 trilion", "4万亿美元"),
++    ("$1.5 bln", "15亿美元"), ("€4 mln", "400万欧元"),
++    ("$2mn", "200万美元"), ("25 per-cent", "25％"),
++    ("34.5 percent", "百分之34.5"), ("20 per cent", "20%"),
++])
++def test_equivalent(source, target):
++    assert numeric_match(source, target)
++
++
++def test_strict():
++    assert normalize_source("2 bilion") == "2 bilion"
++    assert not numeric_match("$2 bilion", "2亿美元")
++    assert not numeric_match("20 percent", "20")
++    assert not numeric_match("20 percent", "21%")
++    assert issues(["€3 bilion", "test"], dict(title="30亿美元", excerpt="测试"), {})
++
++
++def test_auto_repair():
++    def infer(m,pair,terms,strict):
++        if strict:
++            assert pair == ["$2 billion", "95%"]
++            return dict(title="20亿美元", excerpt="比例95%")
++        return dict(title="2美元", excerpt="比例95%")
++    assert recover(infer,1,["$2 bilion","95 percent"],{})["attempts"] == 2

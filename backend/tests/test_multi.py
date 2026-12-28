@@ -500,3 +500,50 @@ async def test_bob_starred_preview_and_cached_repair(tmp_path):
                 f"/api/translation/{i}", json={"source": data["source"], "force": True}
             )
             assert r.json()["active"]["title"] == data["active"]["title"]
+
+
+@pytest.mark.anyio
+async def test_meaningless_articles(multi, monkeypatch):
+    c, fixture, _, _ = multi
+    await login(c)
+    first = (await c.get("/api/entries?view=all")).json()["items"][0]
+    i = first["id"]
+    rows = fixture.rows
+    stub = {"title": "1234sampleletters5", "content": ""}
+    monkeypatch.setattr(
+        fixture,
+        "rows",
+        lambda uid: [r | stub if r["id"] == i else r for r in rows(uid)],
+    )
+    page = (await c.get("/api/entries?view=all&limit=1")).json()
+    assert page["items"] == [] and page["omitted"] == 1
+    queue = (await c.get("/api/listening/snapshot?view=all")).json()
+    assert queue["rows"] and all(item["id"] != i for item in queue["rows"])
+    root = "/api/translation/meaningless"
+    result = (await c.get(root)).json()
+    assert result["total"] == 1
+    item = result["items"][0]
+    src = item["source"]
+    assert item["reason"] == "no meaningful text to translate"
+    assert (await c.get("/api/translation/failures")).json()["total"] == 0
+    for url in [
+        f"/api/translation/{i}",
+        f"/api/entries/{i}/audio",
+        f"/api/entries/{i}/audio/regenerate",
+        f"/api/mandarin/{i}/play",
+        f"/api/mandarin/{i}/regenerate",
+    ]:
+        r = await c.post(url, json={"source": src})
+        assert r.status_code == 422 and r.json()["detail"] == item["reason"], r.text
+    target = f"{root}/{i}?source="
+    assert (await c.delete(target + "0" * 64)).status_code == 409
+    assert (await c.delete(target + src)).is_success
+    assert (await c.get(f"/api/entries/{i}")).status_code == 404
+    await c.get("/api/entries?view=all")
+    assert (await c.get(root)).json()["total"] == 0
+    await login(c, "bob")
+    await c.get("/api/entries?view=all")
+    assert (await c.get(root)).json()["total"] == 1
+    stub["content"] = "A genuine excerpt from the publisher."
+    assert (await c.get("/api/entries?view=all")).json()["items"][0]["id"] == i
+    assert (await c.get(root)).json()["total"] == 0

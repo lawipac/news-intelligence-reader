@@ -383,7 +383,8 @@ async function prepare(force: boolean) {
         if (page.total > 500)
           throw Error("More than 500 articles. Narrow this filter first.");
         ids.push(...page.items.map((x) => x.id));
-        if (ids.length >= page.total || !page.items.length) break;
+        if (offset + page.items.length + (page.omitted ?? 0) >= page.total)
+          break;
       }
     }
     ids = [...new Set(ids)];

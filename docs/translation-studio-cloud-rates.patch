@@ -1,0 +1,53 @@
+--- a/quality.py
++++ b/quality.py
+@@ -23,7 +23,7 @@
+     re.I | re.M,
+ )
+ NUMBER = re.compile(
+-    r"(\d+(?:,\d{3})*(?:\.\d+)?)\s*(trillion|billion|million|thousand|万亿|亿|万|千|%|per cent)?",
++    r"(\d+(?:,\d{3})*(?:\.\d+)?)\s*(trillion|billion|million|thousand|万亿|亿|万|千|%|per cent|percent\b)?",
+     re.I,
+ )
+ SCALE = {
+@@ -77,6 +77,12 @@
+             return m[0]
+         return str(WORDS.index(m[1].lower()))
+ 
++    text = re.sub(
++        r"\b(at least\s+)(" + "|".join(WORDS) + r")(?=\s+cloud providers?\b)",
++        lambda m: m[1] + str(WORDS.index(m[2].lower())),
++        text,
++        flags=re.I,
++    )
+     text = YEARS.sub(years, text)
+     return re.sub(r"\b(?:a|one) dozen\b", "12", text, flags=re.I)
+ 
+@@ -105,7 +111,7 @@
+ 
+ def numbers(text):
+     return Counter(
+-        (Decimal(v.replace(",", "")) * SCALE.get(u, 1), u in ("%", "per cent"))
++        (Decimal(v.replace(",", "")) * SCALE.get(u, 1), u in ("%", "per cent", "percent"))
+         for v, u in NUMBER.findall(unicodedata.normalize("NFKC", text).lower())
+     )
+ 
+--- /dev/null
++++ b/test_cloud_rates.py
+@@ -0,0 +1,17 @@
++import pytest
++
++from quality import numeric_match
++
++
++@pytest.mark.parametrize("unit", ["percent", "per cent", "%", "Percent"])
++def test_cloud_rates(unit):
++    source = f"95 {unit}, 56 {unit}, at least three cloud providers, 80 {unit}"
++    target = "95%、56%、至少三家云服务商、80%"
++    assert numeric_match(source, target)
++    assert numeric_match(source, target.replace("三", "3"))
++    for old, new in [("95%", "95"), ("56%", "57%"), ("三", "四"), ("三", "4"), ("80%", "")]:
++        assert not numeric_match(source, target.replace(old, new))
++
++
++def test_percentile_is_not_percent():
++    assert not numeric_match("95 percentile", "95%")

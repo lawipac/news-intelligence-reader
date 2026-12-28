@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from .audio_cache import Preferences
 from .audio_cache import validate as check_wave
+from .meaning import require_text
 from .translation import Job, digest
 
 KO = ["zf_" + s for s in ("xiaobei", "xiaoni", "xiaoxiao", "xiaoyi")] + [
@@ -167,6 +168,7 @@ def routes(current, translator, authorize, enabled):
         t = translator(request)
         if i not in a.items or i not in t.items:
             raise HTTPException(404, "Refresh articles")
+        require_text(a.items[i])
         auth = authorize(request, t)
         priority = {"play": 0, "second": 0.5, "regenerate": 1, "prepare": 2}[action]
         state = t.status(i)
