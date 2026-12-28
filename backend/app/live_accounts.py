@@ -1,4 +1,4 @@
-"""Loopback-only two-account deployment. No fallback to a shared credential."""
+"""Loopback Miniflux sessions and per-account API clients."""
 
 import asyncio
 import json
@@ -32,6 +32,8 @@ def checked(user):
 
 class LiveAccounts(Accounts):
     instance = ORIGIN
+    site = False
+    check_identity = staticmethod(checked)
 
     def __init__(self, root, secret_root, transport=None):
         self.allow = set(NAMES)
@@ -115,8 +117,8 @@ class LiveAccounts(Accounts):
         except (httpx.HTTPError, ValueError, UnicodeError):
             raise HTTPException(503, "Miniflux unavailable") from None
         if path == "me":
-            user = checked(result)
-            if auth and user["username"] != auth[0]:
+            user = self.check_identity(result)
+            if auth and user["username"].casefold() != auth[0].casefold():
                 raise HTTPException(403, "Account mismatch")
             return user
         return result
@@ -196,7 +198,7 @@ class AccountReader(DevelopmentReader):
     def __init__(self, registry, row, transport=None):
         self.registry = registry
         self.account_id = row["uid"]
-        self.expected_name = NAMES[self.account_id]
+        self.expected_name = row["username"]
         super().__init__(Endpoint(ORIGIN, registry.secret(row)), transport)
 
         self.build_until = 0
@@ -226,8 +228,11 @@ class AccountReader(DevelopmentReader):
 
     def current(self):
         row = self.registry.row(self.account_id)
+        if row and self.registry.site:
+            self.expected_name = row["username"]
         return bool(
             row
+            and self.account_id in self.registry.allow
             and row["ciphertext"]
             and self.registry.secret(row) == self.endpoint.token
         )
@@ -242,9 +247,10 @@ class AccountReader(DevelopmentReader):
                 self.registry.revoke(self.account_id)
             raise
         if path == "me":
-            user = checked(data)
+            user = self.registry.check_identity(data)
             if user["id"] != self.account_id:
                 raise IdentityError("Account mismatch")
+            self.expected_name = user["username"]
         if path.startswith("entries/") or path.endswith("entries"):
             rows = [data] if path.startswith("entries/") else data["entries"]
             if any(item.get("user_id") != self.account_id for item in rows):
@@ -254,7 +260,11 @@ class AccountReader(DevelopmentReader):
 
 def live_writer(registry, row, transport=None):
     return Writer(
-        AccountReader(registry, row, transport), Policy("interactive", row["uid"])
+        AccountReader(registry, row, transport),
+        Policy(
+            "interactive",
+            row["uid"],
+        ),
     )
 
 
@@ -267,7 +277,7 @@ def application(root: Path):
     load_dotenv(root / ".env", interpolate=False)
     if (
         os.getenv("MINIFLUX_URL") != ORIGIN
-        or os.getenv("READER_MULTI_ACCOUNTS") != "3:dev,4:dev2"
+        or os.getenv("READER_MULTI_ACCOUNTS") not in {"3:dev,4:dev2", "all"}
         or os.getenv("READER_WRITE_MODE") != "interactive"
         or write_policy.journal().exists()
         or not flag("READER_ENABLE_LIVE_READS", "false")
@@ -278,5 +288,10 @@ def application(root: Path):
     ):
         raise RuntimeError("Live account configuration unavailable")
     folder = root / "data" / "multi"
-    registry = LiveAccounts(folder, Path(os.environ["READER_ACCOUNT_SECRET_DIR"]))
+    cls = LiveAccounts
+    if os.environ["READER_MULTI_ACCOUNTS"] == "all":
+        from .site_accounts import SiteAccounts
+
+        cls = SiteAccounts
+    registry = cls(folder, Path(os.environ["READER_ACCOUNT_SECRET_DIR"]))
     return multi.create(folder, registry=registry)

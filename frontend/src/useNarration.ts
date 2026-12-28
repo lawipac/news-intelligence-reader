@@ -8,6 +8,7 @@ export type Inputs = {
   reveal: (id: number) => Promise<void>;
   view: string;
   category?: number;
+  feed?: number;
   selected?: number;
   api: <T>(path: string, body?: object, method?: string) => Promise<T>;
 };

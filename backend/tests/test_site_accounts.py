@@ -1,0 +1,137 @@
+"""Permanent activation with non-development Miniflux identities, no network."""
+
+import asyncio
+import base64
+
+import httpx
+import pytest
+
+from app.mock_miniflux import initial, preview_fixture
+from app.multi import create
+from app.review_fixtures import mock_voice
+from app.site_accounts import SiteAccounts
+
+
+@pytest.mark.anyio
+async def test_site_accounts(tmp_path, monkeypatch):
+    monkeypatch.setenv("READER_DATA_DIR", str(tmp_path))
+    users = {
+        i: {"id": i, "username": n, "is_admin": i == 42, "private": "omit"}
+        for i, n in [(42, "owner"), (58, "member"), (61, "guest")]
+    }
+    keys = {}
+
+    def mock(r):
+        if "authorization" in r.headers:
+            pair = base64.b64decode(r.headers["authorization"].split()[1]).decode()
+            uid = next(
+                (i for i, u in users.items() if pair == u["username"] + ":sample"), None
+            )
+        else:
+            uid = next(
+                (
+                    i
+                    for i, k in keys.items()
+                    if k["token"] == r.headers.get("x-auth-token")
+                ),
+                None,
+            )
+        if uid is None:
+            return httpx.Response(401)
+        path = r.url.path
+        if path == "/v1/me":
+            return httpx.Response(200, json=users[uid])
+        if path == "/v1/users":
+            assert uid == 42 and r.method == "GET"
+            return httpx.Response(200, json=list(users.values()))
+        if path == "/v1/api-keys":
+            if r.method == "POST":
+                assert uid not in keys
+                keys[uid] = {
+                    "user_id": uid,
+                    "id": uid + 100,
+                    "token": f"synthetic-key-{uid}",
+                    "description": "reader-app",
+                }
+                return httpx.Response(201, json=keys[uid])
+            return httpx.Response(200, json=[keys[uid]] if uid in keys else [])
+        return preview_fixture(r, [dict(row, user_id=uid) for row in initial])
+
+    host = "http://127.0.0.1:8080"
+    root = tmp_path / "multi"
+
+    def build():
+        t = httpx.MockTransport(mock)
+        r = SiteAccounts(root, tmp_path / "keys", t)
+        r.test_transport = t
+        r.media_transport = httpx.MockTransport(mock_voice)
+        return create(root, registry=r)
+
+    def client():
+        return httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url=host,
+            headers={"origin": host, "x-reader": "1"},
+        )
+
+    async def login(c, name, password="sample"):
+        result = await c.post(
+            "/api/auth/login", json={"username": name, "password": password}
+        )
+        if result.is_success:
+            c.headers["x-reader-device"] = result.json()["device"]
+        return result
+
+    app = build()
+    async with (
+        app.router.lifespan_context(app),
+        client() as a,
+        client() as b,
+        client() as other,
+    ):
+        assert (await a.get("/api/health")).json() == {
+            "synthetic": False,
+            "version": "3H.18",
+        }
+        assert (await login(b, "member", "wrong")).status_code == 401
+        assert not keys
+        results = await asyncio.gather(login(b, "member"), login(other, "member"))
+        assert all(x.is_success for x in results)
+        assert set(keys) == {58}
+        workspace = results[0].json()["workspace"]
+        assert results[1].json()["workspace"] == workspace
+        assert (await login(a, "owner")).json()["workspace"] != workspace
+        assert (await b.get("/api/manage/users")).status_code == 403
+        directory = await a.get("/api/manage/users")
+        assert len(directory.json()) == 3 and "private" not in directory.text
+        assert all(u["enabled"] for u in directory.json())
+        assert (await b.get("/api/entries")).is_success
+        assert (
+            await a.post(
+                "/api/manage/account/reset", json={"target": 58, "current": "sample"}
+            )
+        ).status_code == 403
+        assert (
+            await a.post(
+                "/api/manage/account/access",
+                json={"target": 58, "current": "sample", "enabled": False},
+            )
+        ).is_success
+        assert (await b.get("/api/auth/session")).status_code == 401
+        assert not app.state.spaces[58].enabled()
+        assert (await login(b, "member")).status_code == 403
+    users[58]["username"] = "renamed"
+    app = build()
+    async with app.router.lifespan_context(app), client() as a, client() as b:
+        assert (await login(b, "renamed")).status_code == 403
+        assert (await login(a, "owner")).is_success
+        assert (
+            await a.post(
+                "/api/manage/account/access",
+                json={"target": 58, "current": "sample", "enabled": True},
+            )
+        ).is_success
+        assert (await login(b, "renamed")).json()["workspace"] == workspace
+        assert (await login(b, "guest")).json()["workspace"] != workspace
+        users[42]["is_admin"] = False
+        assert (await a.get("/api/manage/users")).status_code == 403

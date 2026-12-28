@@ -1,6 +1,8 @@
 import { shallowRef } from "vue";
-export const deployed = import.meta.env.MODE === "accounts";
-export const multi = deployed || import.meta.env.MODE === "multi";
+export const staged = import.meta.env.MODE === "reviewlive";
+export const deployed = staged || import.meta.env.MODE === "accounts";
+export const management = deployed || import.meta.env.MODE === "management";
+export const multi = management || deployed || import.meta.env.MODE === "multi";
 export type Profile = {
   username: string;
   admin: boolean;

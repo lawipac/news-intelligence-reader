@@ -1,5 +1,15 @@
 # News Intelligence Reader
 
+## Phase 3H completed · v3H.18 active
+
+[Open the Reader on port 8080](http://127.0.0.1:8080/). Sign in with your Miniflux username and password. All authenticated Miniflux accounts are eligible unless suspended in Reader. Each account has a private library, media, queue and preferences. Existing Miniflux administrators can review accounts and manage Reader access and sessions.
+
+- [x] **3H.1–3H.12** Added subscription discovery, feed and category management, OPML preview and import, public feed export, profile settings and account controls. Completed both four-hour synthetic endurance runs.
+- [x] **3H.13–3H.17** Approved interface review and completed controlled subscription, identity, permission and restoration checks.
+- [x] **3H.18** Verified bilingual playback and feed-scoped preparation. Activated all-account sign-in on loopback port 8080. Preserved the pre-upgrade data and retired port 8095.
+
+See [activation, verification and rollback](docs/MANAGEMENT_REVIEW.md#permanent-activation). The earlier release notes below describe historical configurations.
+
 ## Narration and playback updates · completed on v3G.17
 
 - [x] **Alice UK** is the default English voice (`bf_alice`). Regenerated 111 English recordings and filled two missing recordings for dev. All 113 passed verification. The 41 Mandarin files present at that point were unchanged. Saved voice selections still take precedence.
@@ -8,7 +18,7 @@
 
 In interactive mode, finishing a complete narration marks the article read using the same confirmed update as the read button. Bilingual playback requires both selected languages. Pause and resume count toward completion. Seeking past unheard audio, skipping a track, generation alone and playback errors do not qualify. The article stays visible until refresh. Use **M** or the read button to mark it unread again. Stars are unchanged.
 
-## Phase 3G.17 completed · v3G.17 active
+## Phase 3G.17 completed
 
 - [x] **3G.17.1–6** Implemented and measured account and administration improvements using synthetic services. See the [mock benchmark and limitations](docs/MULTI_USER_REVIEW.md#offline-performance-review).
 - [x] **3G.17.7–7A** [Live connection diagnostics and read-only benchmarks](docs/MULTI_USER_REVIEW.md#connection-fallback-and-live-benchmarks) completed for dev and dev2.
@@ -16,7 +26,7 @@ In interactive mode, finishing a complete narration marks the article read using
 
 ## Phase 3G · initial multi-user release v3G.16
 
-[Open the Reader](http://127.0.0.1:8080/) and sign in with a Miniflux username and password. Only **dev** (administrator, ID 3) and **dev2** (standard, ID 4) are enabled. Use separate browser profiles for simultaneous accounts. The [verification and restart guide](docs/MULTI_USER_REVIEW.md#live-activation-and-recovery) covers the live deployment. Earlier single-user instructions below describe previous releases.
+[Open the Reader](http://127.0.0.1:8080/) and sign in with a Miniflux username and password. The initial release enabled only **dev** (administrator, ID 3) and **dev2** (standard, ID 4). Use separate browser profiles for simultaneous accounts. The [verification and restart guide](docs/MULTI_USER_REVIEW.md#live-activation-and-recovery) covers the live deployment. Earlier single-user instructions below describe previous releases.
 
 - [x] **3G.1–3G.11** Reviewed the API contract and tested synthetic account access, role checks, private media, device controls and migration recovery.
 - [x] **3G.12** Completed four hours with 10 accounts, 30 sessions and 478 verification cycles.

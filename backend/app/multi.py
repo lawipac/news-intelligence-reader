@@ -70,13 +70,45 @@ def valid_preference(key, value):
         return False
 
 
-def create(root, allow=None, clock=time.time, *, registry=None):
+def create(
+    root, allow=None, clock=time.time, *, registry=None, management=False, scale=False
+):
     live = registry is not None
+    site = live and getattr(registry, "site", False)
+    staged = live and getattr(registry, "staged", False)
+    if management and live and not staged:
+        raise ValueError("Mock only")
+    if staged or site:
+        management = True
     host = "127.0.0.1:8080" if live else HOST
     cookie = "reader316" if live else COOKIE
     dist = DIST.parent / "dist317" if live else DIST
     fixture = None
-    if live:
+    if management:
+        from .management import ManagedLibrary, ReviewAccounts, filtered, manage_routes
+    if staged:
+        host = "127.0.0.1:8095"
+        cookie = "reader3h18"
+        dist = DIST.parent / "dist3h18"
+        allow = registry.allow
+    elif site:
+        dist = DIST.parent / "dist318"
+        allow = registry.allow
+    elif management:
+        from .management_fixture import ManagementFixture
+
+        host = "127.0.0.1:8094"
+        cookie = "review3h"
+        dist = DIST.parent / "dist3h"
+        root.mkdir(parents=True, exist_ok=True)
+        marker = root / ".synthetic-3h"
+        if not marker.exists() and any(root.iterdir()):
+            raise RuntimeError("Dedicated review storage required")
+        marker.touch()
+        fixture = ManagementFixture(root, scale)
+        registry = ReviewAccounts(root, fixture, clock, scale)
+        allow = registry.allow
+    elif live:
         allow = registry.allow
     else:
         root.mkdir(parents=True, exist_ok=True)
@@ -96,6 +128,10 @@ def create(root, allow=None, clock=time.time, *, registry=None):
         uid = row["uid"]
         if uid not in spaces:
             spaces[uid] = Workspace(root, registry, fixture, row, lane)
+            if management and not live:
+                w = spaces[uid]
+                w.source = ManagedLibrary(registry, fixture, uid)
+                w.audio.preparation.source = w.source
         return spaces[uid]
 
     @asynccontextmanager
@@ -165,6 +201,16 @@ def create(root, allow=None, clock=time.time, *, registry=None):
             )
         ):
             return Response(status_code=403)
+        if (
+            management
+            and req.method == "POST"
+            and req.url.path.startswith("/api/manage/")
+        ):
+            size = req.headers.get("content-length", "")
+            if not size.isdecimal() or len(size) > 8 or int(size) > 1048576:
+                return JSONResponse(
+                    {"detail": "Management request too large or missing size."}, 413
+                )
         if req.url.path in {
             "/api/auth/login",
             "/api/admin/users",
@@ -206,7 +252,14 @@ def create(root, allow=None, clock=time.time, *, registry=None):
 
     @app.get("/api/health")
     async def health():
-        return {"synthetic": not live, "version": "3G.17"}
+        return {
+            "synthetic": not live,
+            "version": "3H.18"
+            if staged or site
+            else "3H.12"
+            if management
+            else "3G.17",
+        }
 
     def profile(s):
         return dict(
@@ -410,7 +463,18 @@ def create(root, allow=None, clock=time.time, *, registry=None):
         offset: int = Query(0, ge=0, le=1000000),
     ):
         w = context.get()
-        page = await w.source.entries(view, category, limit, offset)
+        feed = request.query_params.get("feed")
+        if feed and management:
+            if (
+                not feed.isascii()
+                or not feed.isdigit()
+                or len(feed) > 12
+                or not int(feed)
+            ):
+                raise HTTPException(422, "Invalid feed")
+            page = await filtered(w.source, view, category, limit, offset, int(feed))
+        else:
+            page = await w.source.entries(view, category, limit, offset)
         w.remember(page.items)
         return page
 
@@ -492,6 +556,8 @@ def create(root, allow=None, clock=time.time, *, registry=None):
     api.include_router(listening.routes(current, entries, detail))
     api.include_router(translation.routes(translator, auth))
     api.include_router(mandarin.routes(current, translator, auth, lambda: True))
+    if management:
+        api.include_router(manage_routes(registry, spaces, context))
     app.include_router(api)
     app.mount("/", StaticFiles(directory=dist, html=True, check_dir=False))
     return app

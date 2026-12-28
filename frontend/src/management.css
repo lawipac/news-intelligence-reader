@@ -1,0 +1,216 @@
+.tree-head,
+.branch,
+.manage .management-actions,
+.manage .line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tree-head {
+  margin: 19px 0 6px;
+}
+.tree-head small {
+  margin: 0 auto 0 8px;
+}
+.tree-head button,
+.branch button:first-child {
+  width: 34px;
+  padding: 6px;
+  justify-content: center !important;
+}
+.branch [aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.branch button + button {
+  padding-left: 0;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+nav .leaf {
+  padding-left: 38px;
+  font-size: 14px;
+  color: #c3d2e4;
+}
+.leaf span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+dialog.manage {
+  width: min(780px, 96vw);
+  max-height: 89dvh;
+  overflow: auto;
+  padding: clamp(12px, 3vw, 26px);
+  background: #171e27;
+  color: #e0e8f2;
+}
+.directory3h {
+  margin: auto;
+  width: min(100%, 1050px);
+  padding: 24px;
+}
+.manage fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.manage .line,
+.manage .management-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.manage .line {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+  justify-content: space-between;
+}
+.manage .grow {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.manage small {
+  font-size: 13px;
+  letter-spacing: normal;
+  font-weight: 400;
+  color: #afc1d7;
+  margin: 4px 0;
+}
+.manage .warn {
+  color: #ffbb92;
+}
+.manage p {
+  margin: 10px 0;
+}
+.manage form,
+.manage label:has(input:not([type="checkbox"]), select) {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.manage form {
+  margin: 14px 0;
+  gap: 16px;
+}
+.manage input:not([type="checkbox"]),
+.manage select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 9px;
+  border-radius: 6px;
+  border: 1px solid #3a495c;
+  background: #222e3e;
+  color: inherit;
+}
+.manage button {
+  border: 1px solid var(--line);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.manage button:hover,
+.manage button[aria-pressed="true"] {
+  background: #274767;
+  color: white;
+}
+.manage button:disabled {
+  opacity: 0.5;
+}
+.manage summary,
+.manage a {
+  cursor: pointer;
+  color: #94c9ff;
+}
+.manage h2 {
+  font-weight: 650;
+  font-size: 1.25rem;
+}
+.manage svg {
+  width: 17px;
+  height: 17px;
+}
+@media (max-width: 540px) {
+  .manage .grow {
+    flex-basis: 80%;
+  }
+  .directory3h {
+    padding: 12px;
+  }
+  .manage .line {
+    justify-content: flex-start;
+  }
+  .manage h2 {
+    margin-right: auto;
+  }
+}
+
+.manage button {
+  padding: 7px 13px;
+  justify-content: center;
+}
+.manage button:has(> svg:only-child) {
+  padding: 6px;
+}
+.manage .management-actions button {
+  overflow-wrap: normal;
+}
+.manage input[type="search"] {
+  flex: 1 1 180px;
+}
+.manage .grow sup {
+  margin-left: 5px;
+  color: #9ccaff;
+  font-size: 12px;
+}
+.manage .line:has(> input[type="checkbox"]) {
+  gap: 12px;
+}
+.manage .line:has(> input[type="checkbox"]) input {
+  width: 16px;
+  height: 16px;
+}
+.manage .management-actions {
+  margin-bottom: 16px;
+}
+.manage p:empty {
+  margin: 0;
+}
+.manage .line > .grow {
+  overflow-wrap: anywhere;
+}
+.manage .line small {
+  line-height: 1.5;
+}
+.directory3h h1 {
+  font-weight: 700;
+  font-size: 1.7rem;
+}
+.manage .management-actions [aria-pressed="false"] {
+  border-color: transparent;
+}
+.manage .management-actions [aria-pressed="true"] {
+  background: #284567;
+  color: #b8d9ff;
+}
+.manage button.primary {
+  background: var(--blue);
+  color: #102137;
+}
+.manage button.primary:hover {
+  background: #b2d6ff;
+}
+.tree-head button {
+  min-width: 34px !important;
+}
+@media (max-width: 540px) {
+  .manage .management-actions {
+    gap: 4px;
+  }
+  .manage .management-actions button {
+    padding: 6px 9px;
+  }
+  .manage .line:has(> input[type="checkbox"]) {
+    justify-content: flex-end;
+  }
+}

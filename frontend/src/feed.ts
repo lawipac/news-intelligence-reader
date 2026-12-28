@@ -50,6 +50,8 @@ export function stamp(value: string | null, now = Date.now()) {
 
 export type Counts = {
   strategy?: string;
+  feeds?: Record<number, number>;
+  starredFeeds?: Record<number, number>;
   unread: number;
   starredUnread: number;
   categories: Record<number, number | null>;
@@ -65,15 +67,18 @@ export function title(
   counts: Counts | undefined,
   view: string,
   category?: Category,
+  feed?: Category,
 ) {
   const star = view === "starred";
-  const n = category
-    ? (star ? counts?.starredCategories : counts?.categories)?.[category.id]
-    : star
-      ? counts?.starredUnread
-      : counts?.unread;
+  const n = feed
+    ? (star ? counts?.starredFeeds : counts?.feeds)?.[feed.id]
+    : category
+      ? (star ? counts?.starredCategories : counts?.categories)?.[category.id]
+      : star
+        ? counts?.starredUnread
+        : counts?.unread;
   const label = [
-    category?.title,
+    feed?.title ?? category?.title,
     star ? "Starred" : view === "all" ? "All articles" : "",
     "News Intelligence Reader",
   ]

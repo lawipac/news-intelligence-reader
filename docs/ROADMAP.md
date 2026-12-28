@@ -61,7 +61,7 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | Alice UK | Default English narration and dev library regeneration | Completed. Verified 113 English recordings with bf_alice. |
 | Sterling pronunciation | [Standalone Kokoro rules and tests](kokoro-sterling.patch) | Completed. Verified the regenerated £30bn headline by listening. |
 | Playback completion | Automatically mark fully played articles read in interactive mode | Completed and activated on port 8080. Verified completion with synthetic playback and checked deployed assets. No live test writes. |
-| 3H | Subscription and account management | Pending separate approval. |
+| 3H | [Subscription and account management](MANAGEMENT_REVIEW.md#permanent-activation) | Completed through 3H.18. Activated on port 8080 for all authenticated Miniflux users. Verified permissions and data preservation. |
 | 4: intelligence | Personal archive, deduplication, topic grouping, research and historical reasoning | On hold. The owner confirmed no existing AI Worker. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |
 | 6: personal radio | PWA, background listening, offline audio, personalised daily broadcast | Confirm privacy, storage and platform limits; opt-in scheduling/cost; no public feed without explicit approval. |

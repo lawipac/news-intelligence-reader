@@ -164,6 +164,7 @@ export function useListeningQueue(p: Inputs) {
   }
   async function collect(mode: string) {
     const query = new URLSearchParams({ view: p.view });
+    if (p.feed) query.set("feed", String(p.feed));
     if (p.category) query.set("category", String(p.category));
     const selected = p.selected;
     warning.value = "";

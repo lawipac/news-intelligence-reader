@@ -56,13 +56,17 @@ class Fixture:
         uid = None
         if self.basic and "authorization" in r.headers:
             pair = base64.b64decode(r.headers["authorization"].split()[1]).decode()
-            uid = next(
-                (
-                    i
-                    for i, u in self.people.items()
-                    if pair == u["username"] + ":" + PASSWORD
-                ),
-                None,
+            uid = (
+                self.credentials(pair)
+                if hasattr(self, "credentials")
+                else next(
+                    (
+                        i
+                        for i, u in self.people.items()
+                        if pair == u["username"] + ":" + PASSWORD
+                    ),
+                    None,
+                )
             )
         elif "x-auth-token" in r.headers:
             row = self.db.execute(
@@ -75,7 +79,7 @@ class Fixture:
         path = r.url.path
         if path == "/v1/me":
             return httpx.Response(200, json=self.people[uid])
-        if path == "/v1/users":
+        if path == "/v1/users" and r.method == "GET":
             if not self.people[uid]["is_admin"]:
                 return httpx.Response(403)
             return httpx.Response(200, json=list(self.people.values()))
@@ -103,6 +107,8 @@ class Fixture:
                 self.lost = False
                 raise httpx.ReadTimeout("Simulated lost acknowledgement")
             return httpx.Response(201, json=dict(row))
+        if hasattr(self, "dispatch"):
+            return self.dispatch(r, uid)
         return mock.fixture(r, self.rows(uid))
 
     def rows(self, uid):

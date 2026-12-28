@@ -181,7 +181,7 @@ export function useAudioPlayer(p: Inputs) {
   }
   let queueView = "";
   function viewKey() {
-    return p.view + "-" + (p.category ?? 0);
+    return p.view + "-" + (p.category ?? 0) + (p.feed ? "-" + p.feed : "");
   }
   function keepVisible() {
     const row = document.querySelector<HTMLElement>(

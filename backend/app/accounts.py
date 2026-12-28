@@ -183,6 +183,10 @@ class Accounts:
     def login(self, data):
         auth = (data.username, data.password)
         user = identity(self.call("me", auth=auth))
+        return self.login_verified(data, user)
+
+    def login_verified(self, data, user):
+        auth = (data.username, data.password)
         uid = user["id"]
         self.admitted(uid)
         row = self.row(uid)
@@ -218,6 +222,7 @@ class Accounts:
         admin=excluded.admin,ciphertext=excluded.ciphertext,kid=excluded.kid,checked=excluded.checked""",
             (uid, uuid4().hex, user["username"], user["is_admin"], encrypted, kid, now),
         )
+        self.admitted(uid)
         raw = secrets.token_urlsafe(32)
         ttl = 2592000 if data.remember else 43200
         self.db.execute("DELETE FROM sessions WHERE expires<=?", (now,))

@@ -80,12 +80,12 @@ class Workspace:
             )
             self.source = self.writer.reader
             transport = getattr(accounts, "media_transport", None)
-            if uid == 3:
+            if uid == 3 and not getattr(accounts, "staged", False):
                 self.folder = root.parent
         else:
             self.source = Library(accounts, fixture, uid)
             transport = httpx.MockTransport(mock_voice)
-        legacy = live and uid == 3
+        legacy = live and uid == 3 and not getattr(accounts, "staged", False)
         a = self.audio = audio.Audio(transport, dev=legacy, folder=self.folder)
         a.zh.synthetic = not live
         a.worker = AccountWorker(lane, uid)
@@ -117,7 +117,9 @@ class Workspace:
 
     def enabled(self):
         if self.writer:
-            return self.source.current()
+            return (
+                self.accounts.allow is None or self.uid in self.accounts.allow
+            ) and self.source.current()
         try:
             return bool(self.accounts.refresh(self.uid)["ciphertext"])
         except HTTPException:

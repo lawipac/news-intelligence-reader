@@ -38,6 +38,7 @@ const props = defineProps<{
   queue: number[];
   view: string;
   category?: number;
+  feed?: number;
   live: boolean;
   api: <T>(
     path: string,
@@ -368,7 +369,8 @@ async function prepare(force: boolean) {
         "entries?view=" +
         view +
         "&limit=100" +
-        (props.category ? "&category=" + props.category : "");
+        (props.category ? "&category=" + props.category : "") +
+        (props.feed ? "&feed=" + props.feed : "");
       ids = [];
       for (let offset = 0; offset < 500; offset += 100) {
         const page = await props.api<Page>(query + "&offset=" + offset);

@@ -2,6 +2,8 @@
 import { ref, onMounted, nextTick } from "vue";
 import { Newspaper, Eye, EyeOff, ShieldCheck } from "@lucide/vue";
 import App from "./App.vue";
+import People from "./AccountManager.vue";
+import { management } from "./account";
 import AdminReview from "./AdminReview.vue";
 const directory = ref(location.pathname === "/admin");
 const readerMounted = ref(!directory.value);
@@ -20,6 +22,7 @@ window.addEventListener("reader-route", route);
 window.addEventListener("popstate", route);
 const signingIn = ref(false);
 import {
+  staged,
   deployed,
   accountApi,
   profile,
@@ -88,7 +91,8 @@ async function login() {
 <template>
   <template v-if="profile"
     ><p v-if="error" role="alert">{{ error }}</p>
-    <AdminReview v-if="directory" />
+    <People v-if="directory && management" admin /><AdminReview
+      v-else-if="directory" />
     <div v-if="readerMounted" :hidden="directory" class="reader-content">
       <App /></div
   ></template>
@@ -97,8 +101,11 @@ async function login() {
       <div class="flex items-center gap-3">
         <Newspaper class="brand" /><strong>News Intelligence Reader</strong>
       </div>
-      <small v-if="deployed">MINIFLUX · v3G.17</small
-      ><small v-else>OFFLINE REVIEW · v3G.17</small>
+      <small v-if="deployed"
+        >MINIFLUX · {{ staged ? "LIVE REVIEW v3H.18" : "v3H.18" }}</small
+      ><small v-else
+        >OFFLINE REVIEW · {{ management ? "v3H.12" : "v3G.17" }}</small
+      >
       <h1>Sign in</h1>
       <p v-if="deployed">Use your Miniflux username and password.</p>
       <p v-else>

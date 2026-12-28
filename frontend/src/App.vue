@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import LibraryManager, { type Subscription } from "./LibraryManager.vue";
+import { management } from "./account";
+const manager = ref<InstanceType<typeof LibraryManager>>();
+const feed = ref<Subscription>();
 import AccountMenu from "./AccountMenu.vue";
 import { deployed, multi, deviceHeaders } from "./account";
 import TranslationPanel from "./TranslationPanel.vue";
@@ -230,7 +234,7 @@ watchEffect((stop) => {
 const hasMore = ref(false);
 watchEffect(() => {
   document.title = signed.value
-    ? title(counts.value, view.value.id, category.value)
+    ? title(counts.value, view.value.id, category.value, feed.value)
     : "News Intelligence Reader";
 });
 let generation = 0;
@@ -392,7 +396,11 @@ async function load(append = false, force = false) {
   if (pending.value) return;
   cancelCounts();
   const current = ++generation;
-  const nextScope = view.value.id + "-" + (category.value?.id ?? 0);
+  const nextScope =
+    view.value.id +
+    "-" +
+    (category.value?.id ?? 0) +
+    (feed.value ? "-" + feed.value.id : "");
   const same = scope === nextScope;
   const position = force && same && !append ? anchor() : undefined;
   const start = performance.now();
@@ -425,6 +433,7 @@ async function load(append = false, force = false) {
   const counterQuery = new URLSearchParams({ refresh: String(force) });
   if (category.value) {
     query.set("category", String(category.value.id));
+    if (feed.value) query.set("feed", String(feed.value.id));
     counterQuery.set("category", String(category.value.id));
   }
   const controller = new AbortController();
@@ -770,7 +779,13 @@ onUnmounted(() => {
     <strong>
       News Intelligence Reader
       <small class="reader-version" title="Reader version">{{
-        multi ? "v3G.17" : "v3F.15"
+        management && deployed
+          ? "v3H.18"
+          : management
+            ? "v3H.12"
+            : multi
+              ? "v3G.17"
+              : "v3F.15"
       }}</small>
     </strong>
     <AudioPanel
@@ -784,11 +799,12 @@ onUnmounted(() => {
       :items="entries"
       :reveal="reveal"
       :view="view.id"
+      :feed="feed?.id"
       :category="category?.id"
       :selected="selected"
       :api="api"
     />
-    <AccountMenu v-if="multi && signed" />
+    <AccountMenu @manage="manager?.open('Account')" v-if="multi && signed" />
     <button
       v-else-if="signed"
       class="badge ml-auto"
@@ -862,33 +878,50 @@ onUnmounted(() => {
           }}<span class="sr-only"> unread</span></sup
         >
       </button>
-      <small>CATEGORIES</small>
-      <button
-        :disabled="blocked"
-        :aria-pressed="!category"
-        @click="
-          category = undefined;
-          load();
+      <LibraryManager
+        v-if="management"
+        ref="manager"
+        :blocked="blocked"
+        :counts="counts?.categories"
+        :current-group="category?.id"
+        :feed="feed?.id"
+        @choose="
+          (c, f) => {
+            category = c;
+            feed = f;
+            load(false, true);
+          }
         "
-      >
-        <Folder />All categories
-      </button>
-      <button
-        v-for="c in categories"
-        :key="c.id"
-        :disabled="blocked"
-        :aria-pressed="category?.id === c.id"
-        @click="
-          category = c;
-          load();
-        "
-      >
-        <span class="dot"></span>{{ c.title
-        }}<sup v-if="counts?.categories[c.id]"
-          >{{ counts.categories[c.id]
-          }}<span class="sr-only"> unread</span></sup
+      />
+      <template v-else
+        ><small>CATEGORIES</small>
+        <button
+          :disabled="blocked"
+          :aria-pressed="!category"
+          @click="
+            category = undefined;
+            load();
+          "
         >
-      </button>
+          <Folder />All categories
+        </button>
+        <button
+          v-for="c in categories"
+          :key="c.id"
+          :disabled="blocked"
+          :aria-pressed="category?.id === c.id"
+          @click="
+            category = c;
+            load();
+          "
+        >
+          <span class="dot"></span>{{ c.title
+          }}<sup v-if="counts?.categories[c.id]"
+            >{{ counts.categories[c.id]
+            }}<span class="sr-only"> unread</span></sup
+          >
+        </button>
+      </template>
       <div class="shortcut-row">
         <label class="shortcut"
           ><input type="checkbox" v-model="shortcuts" :disabled="blocked" />
@@ -1051,7 +1084,7 @@ onUnmounted(() => {
     </dialog>
     <main>
       <div class="flex items-center gap-3" :class="{ 'live-toolbar': live }">
-        <h1>{{ category?.title || view.name }}</h1>
+        <h1>{{ feed?.title || category?.title || view.name }}</h1>
         <div v-if="audio" class="play-menu ml-auto">
           <button
             aria-label="Play All"
@@ -1132,6 +1165,7 @@ onUnmounted(() => {
         :selected="selected"
         :playing="audio?.active || undefined"
         :queue="audio?.queueIds() ?? []"
+        :feed="feed?.id"
         :category="category?.id"
         :view="view.id"
       />

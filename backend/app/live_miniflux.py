@@ -15,7 +15,7 @@ from .miniflux import ReaderSource
 from .mock_miniflux import preview_fixture
 
 PATH = re.compile(
-    r"(?:version|me|categories|feeds(?:/counters)?|entries(?:/[1-9][0-9]*)?|categories/[1-9][0-9]*/entries)"
+    r"(?:version|me|categories|feeds(?:/counters)?|entries(?:/[1-9][0-9]*)?|(?:categories|feeds)/[1-9][0-9]*/entries)"
 )
 MAX_BYTES = 8_000_000
 
