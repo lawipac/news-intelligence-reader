@@ -41,6 +41,7 @@ These services live outside the Reader repository. The patch files capture their
 1. [Regnal titles and thousands](translation-studio-title-counts.patch)
 2. [Millions and upper bounds](translation-studio-title-counts-million.patch)
 3. [Calendar and investigation counts](translation-studio-calendar.patch)
+4. [Magnificent 7 stock-group names](translation-studio-stock-group.patch) · [Follow-up verification](TRANSLATION_REVIEW.md#magnificent-7)
 
 ## Preservation and rollback
 

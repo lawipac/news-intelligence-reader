@@ -131,3 +131,15 @@ Open **Categories → Failed translations** to review unresolved translation att
 Tracking starts when this build runs. Earlier browser-only errors cannot be reconstructed. Unattempted articles, cancelled jobs and failed regeneration of an already usable translation are excluded. The Reader adds a local SQLite table per translation workspace on first use. It stores the article ID, source fingerprint, timestamp and Reader error message. Article details use the authenticated entry endpoint. No Miniflux category is created. Older builds ignore the extra table. Clearing the translation cache also clears its failure index.
 
 Offline acceptance uses the synthetic playback server on port 8096. Build from frontend with `npm.cmd run build -- --mode playback --outDir ../.tools/failurepreview` and run `node failed-translations.cjs`. The test substitutes the failure list and retry response in the browser. The API tests cover persistence, isolation, pagination, stale sources and recovery.
+
+## Magnificent 7
+
+Completed as a Translation Studio follow-up to Reader v3H.25. The headline used “Magnificent 7” and the excerpt used “Magnificent Seven”. Treating the digit and the written number differently caused equivalent Chinese stock-group names to fail numeric validation.
+
+- [x] Recognize both English forms and aliases such as 七巨头, 7巨头 and 七大科技股 in stock-related contexts. Continue checking other numbers independently.
+- [x] Apply the [stock-group patch](translation-studio-stock-group.patch) after the [calendar patch](translation-studio-calendar.patch). Reversing and reapplying the patch in an isolated copy reproduced the installed validator and test file. All 138 offline Studio tests passed, including 16 stock-group cases covering aliases, wrong group sizes, unrelated uses, percentages and years.
+- [x] Restart only Translation Studio on port 8881 and verify readiness. Match article 6603 to its original title and excerpt by fingerprint. No earlier translation existed for that article.
+- [x] Verify the local Qwen3-8B result. The translation used 七巨头, preserved Apple +25.8% and Amazon +16.8%, and retained the comparison between 2025 and 2026.
+- [x] Save one translation and remove its matching failure in one transaction. Reopen the cache and confirm the result is active, current and absent from Failed translations. All 249 pre-existing translation rows in the affected workspace and all 553 recording checksums matched the pre-repair state.
+
+The Reader stayed running on port 8080. These counts refer to the repair, which took place after the original v3H.25 activation snapshot.

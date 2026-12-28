@@ -8,6 +8,7 @@
 - [x] **v3H.24** Add a frosted audio bar, a 25% default tint, a 0–100% slider under Audio settings → Playback and a highlighted Save preferences button.
 - [x] **v3H.25** Press **/** to search original English articles, including read history. Save up to 20 numbered searches per account with full tooltips, last result counts, removal and Undo.
 - [x] **Studio fixes** Correct English regnal ordinals and validate translated titles, abbreviated counts, upper limits, dates and decades. Resolve five failed translations and regenerate only the requested Alice UK recording.
+- [x] **[Magnificent 7 translation fix](docs/TRANSLATION_REVIEW.md#magnificent-7)** Recognize the stock group in English and Chinese, preserve independent checks on percentages and years, and recover the affected article. All 138 offline Studio tests passed.
 - [x] **Activation** Verify all three builds on [port 8080](http://127.0.0.1:8080/) for eligible accounts, compare backups and complete the dev-only live search audit.
 
 See [release checks and limitations](docs/RELEASES_3H23_25.md), [search controls](docs/MANAGEMENT_REVIEW.md#saved-history-searches) and [build instructions](docs/MANAGEMENT_REVIEW.md#rebuild-and-restart).

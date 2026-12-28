@@ -1,0 +1,62 @@
+--- a/quality.py
++++ b/quality.py
+@@ -181,8 +181,24 @@
+ ]
+ 
+ 
++# Treat the stock group as a name. Neither a bare seven nor the film title
++# licenses dropping a numeric value from a comparison.
++MAG_SEVEN = r"Magnificent\s+(?:Seven|7)"
++TECH_SEVEN = (
++    r"(?<![\d零一二三四五六七八九十百千万亿点])(?:七|7)"
++    r"(?:大?(?:科技)?巨头|大?(?:科技|权重)股|大科技公司|巨擘|雄|姐妹)"
++)
++
++
+ def align_entities(source, text):
+-    for name, alias in ENTITIES:
++    entities = ENTITIES
++    if re.search(
++        r"\b(?:stocks?|shares?|performers?|winners?|losers?|markets?|investors?|returns?)\b",
++        source,
++        re.I,
++    ):
++        entities = [*entities, (MAG_SEVEN, TECH_SEVEN)]
++    for name, alias in entities:
+         pattern = rf"(?<![a-zA-Z0-9])(?:{name})(?![a-zA-Z0-9])"
+         count = len(re.findall(pattern, source, re.I))
+         if not count:
+--- /dev/null
++++ b/test_stock_group.py
+@@ -0,0 +1,31 @@
++import pytest
++
++from quality import numeric_match
++
++
++@pytest.mark.parametrize(
++    "label", ["七巨头", "7巨头", "七大科技股", "七大科技巨头", "Magnificent 7"]
++)
++@pytest.mark.parametrize("name", ["Magnificent 7", "Magnificent Seven"])
++def test_stock_group(name, label):
++    assert numeric_match(f"{name} stocks in 2026", f"2026年{label}的表现")
++
++
++@pytest.mark.parametrize("bad", ["六巨头", "8巨头", "17巨头", "十七巨头", "7家公司"])
++def test_wrong_group(bad):
++    assert not numeric_match("Magnificent 7 stocks", bad)
++
++
++def test_values_remain_independent():
++    source = "Magnificent Seven stocks in 2026: +25.8% and +16.8% in 2025 and 2026"
++    text = "2026年7巨头股票：2025年和2026年分别为+25.8%和+16.8%"
++    assert numeric_match(source, text)
++    for wrong in (
++        text.replace("25.8", "25.9"),
++        text.replace("16.8%", "16.8"),
++        text.replace("2025", "2024"),
++        text.replace("2026年", "", 1),
++    ):
++        assert not numeric_match(source, wrong)
++    assert not numeric_match("7 companies", "七巨头")
++    assert numeric_match("The Magnificent Seven film", "电影《豪勇七蛟龙》")
