@@ -1,6 +1,12 @@
 import { reactive, onUnmounted, watch, ref } from "vue";
 import type { Entry } from "./feed";
 export type Inputs = {
+  turnPage: (
+    played: ReadonlySet<number>,
+    seen: ReadonlySet<number>,
+    refill: boolean,
+    current: () => boolean,
+  ) => Promise<Entry[]>;
   completed?: (id: number) => void;
   mandarin?: boolean;
   translatedAudio?: (id: number) => void;
@@ -13,6 +19,7 @@ export type Inputs = {
   view: string;
   category?: number;
   feed?: number;
+  search?: string;
   selected?: number;
   api: <T>(path: string, body?: object, method?: string) => Promise<T>;
 };

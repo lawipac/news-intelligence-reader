@@ -129,6 +129,14 @@ def fixture(request, source=None):
         rows = [
             r for r in rows if r["feed"]["category"]["id"] == int(path.split("/")[3])
         ]
+    if query := q.get("search"):
+        terms = query.casefold().split()
+
+        def matches_search(row):
+            text = (row["title"] + " " + row.get("content", "")).casefold()
+            return all(term in text for term in terms)
+
+        rows = [r for r in rows if matches_search(r)]
     if q.get("globally_visible") == "true":
         rows = [
             r

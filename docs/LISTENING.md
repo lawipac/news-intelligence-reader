@@ -12,8 +12,10 @@ Open [sample Reader](http://127.0.0.1:8081/). The sample launcher uses the exist
 
 ## Controls
 
-- Play All takes an ordered snapshot of the current filter. The adjacent menu supports loaded articles or starting from the focused article. Maximum 500 unique IDs, configurable from Audio settings. If a collection is partial, the player shows the number collected. Reversal applies to the collected selection.
+- Play All starts with an ordered batch from the current filter. The queue limit in Audio settings (up to 500) applies per batch. Stay in the same view for automatic continuation. When the batch ends, Play All takes the next available rows, loading more as needed and skipping IDs already queued in this run. Reversal applies within each batch. The player counter, replay and saved session cover the current batch. After reloading the browser, start Play All again for continuous paging.
+- After 30 complete listens or a batch change, the Reader removes fully played rows from the pane. Skipped and incomplete articles remain available. Refresh to reload the current filter. This screen cleanup does not delete articles or audio. Switching views after completion clears the finished queue. The adjacent menu options for loaded articles and starting from the focused article remain finite.
 - Use the article queue menu to append or play next. Jumping by ID preserves order even when the display changes. Choosing Play All again offers replace, append without duplicates or cancel.
+- In **Audio settings → Playback**, adjust **Audio bar opacity** from 0% to 100% (default 25%). The glass tint changes while you drag. Save preferences to keep it for your account. Closing without saving restores the previous tint. Controls and labels stay opaque.
 - The bottom player controls pause, resume, stop, previous, next, seeking, volume and global playback speed. Stop retains progress. Clear queue discards it. Completion stops automatically and offers replay or retry of failed items.
 - The drawer exposes per-item state, jump, remove, clear completed and clear queue. Smart follow lets you scroll away during the current recording. It resumes on the next article, or immediately when you use Locate. Off disables automatic following. The player reserves room for its actual height and keeps the headline visible if the article is taller than the remaining space. A different category stays open. Locate can load more pages or show the item in the drawer if absent.
 - The default additional pause is 1,200 ms, adjustable between 0 and 10,000 ms. While playing, the Reader prepares up to five upcoming articles by default. Change this to 1–20 in Audio settings. See [background preparation](PREPARATION.md). Explicit synthesis already in progress takes precedence. In-flight work may populate the cache after Stop but must never start playback.
@@ -103,6 +105,7 @@ Run from another terminal at the repository root using the disposable server and
 node frontend/playback-smoke.cjs
 node frontend/playback-reflow.cjs
 node frontend/playback-review.cjs
+node frontend/playback-review.cjs --all
 ```
 
 The smoke test uses the default simulated backend and normal clip timing. The layout test reorders the snapshot, shifts earlier content and removes a row from the page. The long run uses 100 ms PCM clips in Edge, zero gaps, stubbed media jobs, session and lease endpoints, and the mock backend for snapshot, pagination and confirmed read updates. It checks the order, language, active row and viewport through 1,000 clips. It does not benchmark inference, persistence or multi-device contention.

@@ -179,12 +179,14 @@ export function useListeningQueue(p: Inputs) {
     row.title = item.title;
     row.verify = false;
   }
-  async function collect(mode: string) {
+  async function snapshot(mode: string) {
     const query = new URLSearchParams({ view: p.view });
     if (p.feed) query.set("feed", String(p.feed));
+    if (p.search) query.set("search", p.search);
     if (p.category) query.set("category", String(p.category));
     const selected = p.selected;
     warning.value = "";
+    let more = false;
     let list = p.items.map(({ id, title }) => ({ id, title }));
     if (mode !== "loaded") {
       const data = await p.api<{
@@ -196,7 +198,8 @@ export function useListeningQueue(p: Inputs) {
         id,
         title: title || "Article " + id,
       }));
-      if (data.partial)
+      more = mode === "all" && data.partial && data.total > list.length;
+      if (data.partial && !more)
         warning.value =
           "Partial queue · " + list.length + " of " + data.total + " collected";
     }
@@ -210,10 +213,13 @@ export function useListeningQueue(p: Inputs) {
     if (!list.length) throw Error("No matching articles.");
     if (list.length > limit.value)
       warning.value = "Queue limited to " + limit.value;
-    return unique(
-      list.map((r) => ({ ...r, state: "waiting" })),
-      limit.value,
-    );
+    return {
+      more,
+      list: unique(
+        list.map((r) => ({ ...r, state: "waiting" })),
+        limit.value,
+      ),
+    };
   }
   return {
     mode,
@@ -240,6 +246,7 @@ export function useListeningQueue(p: Inputs) {
     drawer,
     persist,
     resolve,
-    collect,
+    snapshot,
+    collect: async (mode: string) => (await snapshot(mode)).list,
   };
 }

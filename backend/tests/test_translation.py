@@ -198,7 +198,10 @@ def test_failed_regeneration_preserves_active_version(enabled, fault):
             calls += 1
             if calls == 2:
                 if fault in ("English only", "残留```json", "文字 ] }"):
-                    return httpx.Response(200,json=dict(response().json(),title=fault,excerpt="English"))
+                    return httpx.Response(
+                        200,
+                        json=dict(response().json(), title=fault, excerpt="English"),
+                    )
                 if fault == "expired":
                     allowed = False
                 if fault == "busy":
@@ -291,3 +294,58 @@ def test_live_translation_gate(monkeypatch):
             change.setenv(name, bad)
             assert not main.translation_enabled()
     asyncio.run(dev.close())
+
+
+def test_failed_category(enabled, client, monkeypatch):
+    from app import main
+
+    path = "/api/translation/"
+    failures = path + "failures"
+    assert client.get(failures).status_code == 401
+    login(client)
+    client.get("/api/entries?view=all")
+    s = main.app.state.translation
+    error = httpx.MockTransport(
+        lambda req: httpx.Response(422, json={"detail": "Check numeric values"})
+    )
+    monkeypatch.setattr(s.client, "_transport", error)
+    jobs = {}
+    for i in range(1, 13):
+        jobs[i] = {"source": client.get(path + str(i)).json()["source"]}
+        assert client.post(path + str(i), json=jobs[i]).status_code == 422
+    assert client.post(path + "1", json=jobs[1]).status_code == 422
+    page = client.get(failures).json()
+    assert page["total"] == 12 and len(page["items"]) == 10
+    assert len(client.get(failures + "?offset=10").json()["items"]) == 2
+    assert "number" in client.get(path + "1").json()["failure"]
+    monkeypatch.setattr(
+        s.client, "_transport", httpx.MockTransport(lambda req: response())
+    )
+    assert client.post(path + "1", json=jobs[1]).json()["active"]
+    monkeypatch.setattr(s.client, "_transport", error)
+    assert client.post(path + "1", json={**jobs[1], "force": True}).status_code == 422
+    assert client.get(failures).json()["total"] == 11
+    client.portal.call(
+        s.remember, [SimpleNamespace(id=2, title="Updated", excerpt="Changed")]
+    )
+    assert client.get(failures).json()["total"] == 10
+
+
+def test_failure_persistence_and_isolation(enabled, tmp_path):
+    async def exercise():
+        transport = httpx.MockTransport(lambda req: httpx.Response(503))
+        for account, expected in [("alice", 0), ("bob", 0), ("alice", 1)]:
+            s = t.Translations(folder=tmp_path / account, transport=transport)
+            s.remember([SimpleNamespace(id=1, title="Sample", excerpt="Story")])
+            assert bool(s.status(1).get("failure")) == bool(expected)
+            if account == "alice" and not expected:
+                with pytest.raises(HTTPException):
+                    await s.submit(
+                        1,
+                        t.Job(source=s.status(1)["source"]),
+                        lambda: True,
+                        admission=4,
+                    )
+            await s.close()
+
+    asyncio.run(exercise())

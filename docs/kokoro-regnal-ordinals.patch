@@ -1,0 +1,63 @@
+--- a/narration.py
++++ b/narration.py
+@@ -28,7 +28,20 @@
+ ]
+ NUMBER = r"[−+-]?(?:\d{1,3}(?:,\d{3}){1,3}|\d{1,12})(?:\.\d{1,10})?"
+ SCALES = {"k": "thousand", "m": "million", "bn": "billion", "b": "billion"}
++REGNAL = {
++    tens + ones: i * 10 + j
++    for i, tens in enumerate(("", "X", "XX", "XXX"))
++    for j, ones in enumerate(
++        ("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX")
++    )
++    if i or j
++}
+ RULES = {
++    "regnal": (
++        r"(?:(?:Pope|King|Queen|Emperor|Empress|Tsar|Prince) (?:[A-Z][a-z]+ ){1,3}"
++        r"|(?:John Paul|Paul|Elizabeth|Charles|George|Henry|Louis|Edward|Philip|Richard) )"
++        r"[IVX]+"
++    ),
+     "date": r"\d{1,2} (?:" + "|".join(m + "|" + m[:3] for m in MONTHS) + r") \d{4}",
+     "numeric date": r"\d{1,4}(?:/\d{1,2}/|-\d{1,2}-|\.\d{1,2}\.)\d{1,4}",
+     "quarter": r"Q[1-4] 20\d\d",
+@@ -64,6 +77,11 @@
+     def year(v):
+         return num2words(int(v), to="year")
+ 
++    if kind == "regnal":
++        name, numeral = s.rsplit(" ", 1)
++        if numeral not in REGNAL:
++            return s
++        return name + " the " + num2words(REGNAL[numeral], to="ordinal")
+     if kind == "numeric date":
+         warnings.add("Check numeric date. Source order preserved.")
+         sep = re.search(r"[/.-]", s)[0]
+--- a/tests/test_narration.py
++++ b/tests/test_narration.py
+@@ -47,6 +47,13 @@
+         ),
+         ("They read the book.", "They read the book."),
+         ("NATO and NASA", "NATO and NASA"),
++        ("Pope John Paul II", "Pope John Paul the second"),
++        ("Paul II spoke.", "Paul the second spoke."),
++        ("Queen Elizabeth II", "Queen Elizabeth the second"),
++        ("King Charles III", "King Charles the third"),
++        ("Pope Leo XIV", "Pope Leo the fourteenth"),
++        ("World War II and Part II", "World War II and Part II"),
++        ("IV fluids and Model X", "IV fluids and Model X"),
+         (
+             "Read [this](https://example.invalid/a) &amp; <b>that</b>.",
+             "Read this & that.",
+@@ -183,3 +190,11 @@
+     g2p = G2P(british=True)
+     p = plan("The lake froze.", [Entry(written="lake", phonemes="lAk")])
+     assert "lAk" in g2p(p["prepared"])[0]
++
++
++def test_british_regnal_phonemes():
++    from misaki.en import G2P
++
++    g2p = G2P(british=True)
++    text = plan("Pope John Paul II spoke.", voice="bf_alice")["prepared"]
++    assert g2p(text)[0] == g2p("Pope John Paul the second spoke.")[0]

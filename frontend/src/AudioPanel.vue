@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { deviceHeaders, multi, playbackReview } from "./account";
+import {
+  deviceHeaders,
+  multi,
+  playbackReview,
+  prefs as readerPrefs,
+} from "./account";
 import { modes, tracks } from "./useListeningQueue";
 import PreparationManager from "./PreparationManager.vue";
 import { ref, watch } from "vue";
@@ -187,6 +192,16 @@ type System = {
   voices: number;
 };
 const section = ref("Playback");
+const opacityKey = "reader.barOpacity";
+function savedOpacity() {
+  const value = Number(readerPrefs.getItem(opacityKey) ?? 25);
+  return Number.isInteger(value) && value >= 0 && value <= 100 ? value : 25;
+}
+const barOpacity = ref(savedOpacity());
+function closeSettings() {
+  audition.value?.pause();
+  barOpacity.value = savedOpacity();
+}
 async function settings() {
   section.value = "Playback";
   problem.value = "";
@@ -216,6 +231,8 @@ async function settings() {
 async function save() {
   try {
     await props.api("audio/preferences", prefs.value, "PUT");
+    if (barOpacity.value !== savedOpacity())
+      readerPrefs.setItem(opacityKey, String(barOpacity.value));
     if (prefs.value) {
       q.lookahead = prefs.value.lookahead;
       q.gap = prefs.value.gap_ms;
@@ -290,7 +307,7 @@ defineExpose({
       "
     />
     <dialog
-      @close="audition?.pause()"
+      @close="closeSettings"
       ref="dialog"
       class="audio-options"
       aria-label="Audio settings"
@@ -555,6 +572,18 @@ defineExpose({
               v-model.number="volume"
               @input="playback"
           /></label>
+          <label>
+            Audio bar opacity {{ barOpacity }}%
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              aria-label="Audio bar opacity"
+              :aria-valuetext="barOpacity + '%'"
+              v-model.number="barOpacity"
+            />
+          </label>
           <label
             >Between articles (ms)<input
               type="number"
@@ -628,7 +657,11 @@ defineExpose({
             @click="clearCache()"
           >
             Clear cache</button
-          ><button :disabled="!voices.length && !mandarin">
+          ><button
+            type="submit"
+            class="primary ml-auto"
+            :disabled="!voices.length && !mandarin"
+          >
             Save preferences
           </button>
         </div>
@@ -717,7 +750,12 @@ defineExpose({
         </button>
       </div>
     </aside>
-    <section v-if="shown" class="listen-bar" aria-label="Listening player">
+    <section
+      v-if="shown"
+      class="listen-bar"
+      :style="{ '--bar-opacity': barOpacity + '%' }"
+      aria-label="Listening player"
+    >
       <div class="voice-info">
         <strong>{{
           q.recover
@@ -948,6 +986,14 @@ defineExpose({
   border-radius: 14px;
 }
 .listen-bar {
+  background: rgb(25 35 47 / var(--bar-opacity, 25%));
+  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  backdrop-filter: blur(18px) saturate(135%);
+  border-color: rgb(181 211 244 / 26%);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 8%),
+    0 10px 36px #0006;
+  text-shadow: 0 1px 3px #0009;
   position: fixed;
   z-index: 42;
   bottom: 10px;

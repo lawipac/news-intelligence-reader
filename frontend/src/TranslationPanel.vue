@@ -18,6 +18,7 @@ type Version = {
   glossary: string;
 };
 type Row = {
+  failure?: string;
   source: string;
   active: Version | null;
   versions: Version[];
@@ -39,6 +40,7 @@ const props = defineProps<{
   view: string;
   category?: number;
   feed?: number;
+  search?: string;
   live: boolean;
   api: <T>(
     path: string,
@@ -52,6 +54,7 @@ const primary = "Qwen3-8B",
 const modes = ["EN", "双语", "中文"];
 const listeningModes = ["en", "en-zh", "zh"] as const;
 const emit = defineEmits<{
+  outcome: [];
   displaySelection: [mode: (typeof listeningModes)[number]];
 }>();
 const storage =
@@ -111,7 +114,8 @@ async function refresh(ids: number[]) {
   for (const [k, row] of Object.entries(data.items)) {
     const id = +k,
       old = rows[id];
-    if (old?.source !== row.source) delete errors[id];
+    if (row.failure) errors[id] = row.failure;
+    else if (old?.source !== row.source || old?.failure) delete errors[id];
     if (old?.source === row.source && old?.active?.id === row.active?.id)
       row.versions = old.versions;
     rows[id] = row;
@@ -160,6 +164,7 @@ async function pump() {
     if (rows[t.id]?.source === source) errors[t.id] = (e as Error).message;
     if (t.batch) batch.failed++;
   } finally {
+    if (!disposed && !waiting.value.length) emit("outcome");
     if (t.batch) batch.done++;
     running.value = undefined;
     if (!waiting.value.length && panel.value?.open)
@@ -370,7 +375,8 @@ async function prepare(force: boolean) {
         view +
         "&limit=100" +
         (props.category ? "&category=" + props.category : "") +
-        (props.feed ? "&feed=" + props.feed : "");
+        (props.feed ? "&feed=" + props.feed : "") +
+        (props.search ? "&search=" + encodeURIComponent(props.search) : "");
       ids = [];
       for (let offset = 0; offset < 500; offset += 100) {
         const page = await props.api<Page>(query + "&offset=" + offset);

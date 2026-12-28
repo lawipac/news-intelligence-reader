@@ -275,3 +275,38 @@ async def test_feed_scope_and_hidden_counts(review):
     for item in page["items"]:
         assert item["id"] not in _app.state.spaces[2].audio.items
         assert item["id"] not in _app.state.spaces[2].translation.items
+
+
+async def test_saved_history_search(review):
+    import json
+
+    _app, login = review
+    c = await login("bob")
+    page = await get(c, "entries?view=all&limit=100")
+    read = next(item for item in page["items"] if item["status"] == "read")
+    keyword = read["title"].split()[0].swapcase()
+    params = {"view": "all", "search": keyword}
+    results = (await c.get("entries", params=params)).raise_for_status().json()
+    assert read["id"] in {r["id"] for r in results["items"]}
+    snapshot = (
+        (await c.get("listening/snapshot", params=params)).raise_for_status().json()
+    )
+    assert snapshot["total"] == results["total"]
+    assert [r["id"] for r in snapshot["rows"]][:30] == [
+        r["id"] for r in results["items"]
+    ]
+    assert (await get(c, "entries?view=all&search=missingkeywordxyz"))["total"] == 0
+    for bad in ("", "    ", "x" * 121):
+        assert (
+            await c.get("entries", params={"view": "all", "search": bad})
+        ).status_code == 422
+    settings = {
+        "reader.searches": json.dumps([{"query": keyword, "total": results["total"]}])
+    }
+    assert (await c.put("preferences", json=settings)).is_success
+    assert (await get(c, "auth/session"))["preferences"]["reader.searches"] == settings[
+        "reader.searches"
+    ]
+    other = await login("alice")
+    assert "reader.searches" not in (await get(other, "auth/session"))["preferences"]
+    assert (await c.put("preferences", json={"reader.searches": "[]"})).is_success

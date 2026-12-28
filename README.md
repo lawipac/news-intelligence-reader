@@ -1,6 +1,16 @@
 # News Intelligence Reader
 
-## Phase 3H completed · Reader v3H.22 and Mandarin Voice Studio v3H.21
+## Phase 3H completed · Reader v3H.25 and Mandarin Voice Studio v3H.21
+
+### v3H.23–v3H.25 achievements and checklist
+
+- [x] **v3H.23** Continue Play All beyond one queue, retire fully played rows at page turns and clear a completed queue when leaving the view. Add a 350 ms Mandarin Kokoro headline pause and a per-account Failed translations category with retry.
+- [x] **v3H.24** Add a frosted audio bar, a 25% default tint, a 0–100% slider under Audio settings → Playback and a highlighted Save preferences button.
+- [x] **v3H.25** Press **/** to search original English articles, including read history. Save up to 20 numbered searches per account with full tooltips, last result counts, removal and Undo.
+- [x] **Studio fixes** Correct English regnal ordinals and validate translated titles, abbreviated counts, upper limits, dates and decades. Resolve five failed translations and regenerate only the requested Alice UK recording.
+- [x] **Activation** Verify all three builds on [port 8080](http://127.0.0.1:8080/) for eligible accounts, compare backups and complete the dev-only live search audit.
+
+See [release checks and limitations](docs/RELEASES_3H23_25.md), [search controls](docs/MANAGEMENT_REVIEW.md#saved-history-searches) and [build instructions](docs/MANAGEMENT_REVIEW.md#rebuild-and-restart).
 
 ### Playback achievements and checklist
 

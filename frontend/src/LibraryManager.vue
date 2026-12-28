@@ -37,6 +37,7 @@ type Choice = { title: string; url: string; type: string };
 const props = defineProps<{
   blocked: boolean;
   counts?: Record<number, number | null>;
+  inactive?: boolean;
   currentGroup?: number;
   feed?: number;
 }>();
@@ -246,11 +247,12 @@ function download() {
   </div>
   <button
     :disabled="blocked"
-    :aria-pressed="!props.currentGroup"
+    :aria-pressed="!inactive && !props.currentGroup"
     @click="emit('choose')"
   >
     <Folder />All categories
   </button>
+  <slot />
   <template v-for="c in lib.categories" :key="c.id">
     <div class="branch">
       <button
@@ -261,7 +263,7 @@ function download() {
         <ChevronRight /></button
       ><button
         :disabled="blocked"
-        :aria-pressed="props.currentGroup === c.id && !feed"
+        :aria-pressed="!inactive && props.currentGroup === c.id && !feed"
         @click="emit('choose', c)"
       >
         {{ c.title }}<sup v-if="counts?.[c.id]">{{ counts[c.id] }}</sup>
@@ -273,7 +275,7 @@ function download() {
         v-for="f in lib.feeds.filter((x) => x.category === c.id)"
         :key="f.id"
         :title="f.title"
-        :aria-pressed="feed === f.id"
+        :aria-pressed="!inactive && feed === f.id"
         :disabled="blocked"
         @click="emit('choose', c, f)"
       >

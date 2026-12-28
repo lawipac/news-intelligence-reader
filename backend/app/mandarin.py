@@ -93,9 +93,15 @@ def briefing(i, state, p):
     v = state["active"]
     key = signature(i, state, p.headline)
     text = v["title"].strip()
-    if not p.headline and v["excerpt"]:
-        text += ("" if text.endswith(("。", "？", "！", "…")) else "。") + v["excerpt"]
-    return key, payload(p, text), not v["excerpt"]
+    excerpt = (v["excerpt"] or "").strip()
+    if not p.headline and excerpt:
+        if not text.endswith(("。", "？", "！", "…")):
+            text += "。"
+        # Studio's Kokoro renderer joins double-dash phrases with 350 ms of quiet.
+        if p.zh_provider == "ko":
+            text += "——"
+        text += excerpt
+    return key, payload(p, text), not excerpt
 
 
 def routes(current, translator, authorize, enabled):

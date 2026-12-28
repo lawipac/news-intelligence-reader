@@ -91,7 +91,7 @@ async def test_site_accounts(tmp_path, monkeypatch):
     ):
         assert (await a.get("/api/health")).json() == {
             "synthetic": False,
-            "version": "3H.22",
+            "version": "3H.25",
         }
         assert (await login(b, "member", "wrong")).status_code == 401
         assert not keys
@@ -135,3 +135,12 @@ async def test_site_accounts(tmp_path, monkeypatch):
         assert (await login(b, "guest")).json()["workspace"] != workspace
         users[42]["is_admin"] = False
         assert (await a.get("/api/manage/users")).status_code == 403
+
+
+def test_audio_bar_opacity_preference():
+    from app.multi import valid_preference
+
+    for value in ("0", "50", "85", "100"):
+        assert valid_preference("reader.barOpacity", value)
+    for value in ("-1", "101", "85%", "NaN", "", "2.5"):
+        assert not valid_preference("reader.barOpacity", value)

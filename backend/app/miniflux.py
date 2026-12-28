@@ -263,8 +263,10 @@ class ReaderSource(ABC):
             raise TypeError
         return [Category(id=row["id"], title=plain(row["title"])) for row in rows]
 
-    async def entries(self, view, category, limit, offset):
+    async def entries(self, view, category, limit, offset, *, search=None):
         params = list_params(view, limit, offset)
+        if search:
+            params["search"] = search
         if self.preview and category is None:
             params["globally_visible"] = "true"
         data = await self.get(collection(category), **params)

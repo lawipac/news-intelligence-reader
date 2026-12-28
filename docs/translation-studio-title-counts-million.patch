@@ -1,0 +1,102 @@
+--- a/quality.py
++++ b/quality.py
+@@ -52,16 +52,20 @@
+ YEARS = re.compile(r"\b(" + "|".join(WORDS) + r")(?=[ -]years?\b)", re.I)
+ 
+ 
+-# Count nouns distinguish thousands from resolution, distance and model labels.
+-COUNT_K = re.compile(
+-    r"(?<![\w.])(\d+(?:,\d{3})*(?:\.\d+)?)[kK](?=\s+(?:(?i:Canadians|Americans|Australians|Britons|people|patients|workers|voters|residents|users|jobs|deaths|cases|homes|children|students|visitors))\b)"
++# Count nouns distinguish abbreviations from resolution, distance and model labels.
++# Lowercase m remains metres outside monetary amounts.
++SCALED_COUNT = re.compile(
++    r"(?<![\w.])(\d+(?:,\d{3})*(?:\.\d+)?)([kKM])"
++    r"(?=\s+(?i:Canadians|Americans|Australians|Britons|people|patients|workers|"
++    r"voters|residents|users|jobs|deaths|cases|homes|children|students|visitors|"
++    r"(?:orbital\s+)?data\s+cent(?:ers|res))\b)"
+ )
+ 
+ 
+ def normalize_source(text):
+     text = MONEY.sub(lambda m: m[1] + " " + SUFFIX[m[2].lower()], text)
+ 
+-    text = COUNT_K.sub(r"\1 thousand", text)
++    text = SCALED_COUNT.sub(lambda m: m[1] + " " + SUFFIX[m[2].lower()], text)
+ 
+     def years(m):
+         # Do not turn the tail of a compound number into a smaller value.
+@@ -168,13 +172,19 @@
+                 aligned[1],
+             ),
+         )
+-    if COUNT_K.search(source):
++    if SCALED_COUNT.search(source):
++        # 一百万 and 100万 denote the same quantity. Avoid partial compounds.
++        scaled = re.sub(
++            r"(?<![零一二三四五六七八九十百千万亿点\d])([一二两三四五六七八九])百(?=万(?![亿万千百十]))",
++            lambda m: ("2" if m[1] == "两" else chinese_integer(m[1])) + "00",
++            aligned[1],
++        )
+         aligned = (
+             aligned[0],
+             re.sub(
+                 r"(?<![零一二三四五六七八九十百千万亿点])([一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])(?=[万千](?![亿万千百十]))",
+                 lambda m: chinese_integer(m[1]),
+-                aligned[1],
++                scaled,
+             ),
+         )
+     aligned = align(*aligned)
+@@ -222,9 +232,13 @@
+             errors.append("Unbalanced quotation marks")
+         if re.search(r"\bgame sequel\b", source, re.I) and "游戏" not in text:
+             errors.append("Check glossary term game sequel")
+-        if re.search(r"\bup to \d+p\b", source, re.I) and not re.search(
+-            r"最多|多达|高达|至多|最高|上限|不超过", text
+-        ):
++        if (
++            re.search(r"\bup to \d+p\b", source, re.I)
++            or any(
++                re.search(r"\bup to\s+$", source[: match.start()], re.I)
++                for match in SCALED_COUNT.finditer(source)
++            )
++        ) and not re.search(r"最多|多达|高达|至多|最高|上限|不超过", text):
+             errors.append("Check numeric values")
+         if not numeric_match(source, text):
+             errors.append("Check numeric values")
+--- a/test_count_titles.py
++++ b/test_count_titles.py
+@@ -27,3 +27,33 @@
+         == "4K video, 10K race, 30K temperature"
+     )
+     assert normalize_source("30K Canadians") == "30 thousand Canadians"
++
++
++@pytest.mark.parametrize("amount", ["100万", "一百万", "1,000,000"])
++def test_million_limit(amount):
++    source = ["Up to 1M orbital data centers?", "First unit by 2033."]
++    target = {
++        "title": "最多" + amount + "个轨道数据中心？",
++        "excerpt": "首个单元于2033年建成。",
++    }
++    assert recover(lambda *a, **kw: target, 1, source, {})["attempts"] == 1
++
++
++@pytest.mark.parametrize("bad", ["1", "10万", "一千万", "1000万", "1亿"])
++def test_million_scale(bad):
++    assert not numeric_match("1M orbital data centers", bad + "个轨道数据中心")
++
++
++def test_million_context():
++    from quality import issues
++
++    assert normalize_source("1M data centres") == "1 million data centres"
++    assert (
++        normalize_source("1m users, 1M cable, 1m race") == "1m users, 1M cable, 1m race"
++    )
++    assert numeric_match("1.5M users", "150万用户")
++    pair = ["Up to 1M users", "By 2033"]
++    for title, excerpt in [("100万用户", "到2033年"), ("最多100万用户", "到2032年")]:
++        assert "Check numeric values" in issues(
++            pair, dict(title=title, excerpt=excerpt), {}
++        )

@@ -121,3 +121,13 @@ git apply ../news-intelligence-reader/docs/translation-studio-3D.13.patch
 ~~~
 
 A clean replay against backed-up sources matched all eight installed files after line-ending normalization and passed 82 mocked Studio tests. Use LF line endings for the patch. For rollback, restore the previous paired Reader and Studio sources, rebuild the frontend and restart both services. Keep the data directories in place.
+
+## Failed translations category · activated in v3H.23
+
+See [Studio fixes and verified recoveries](RELEASES_3H23_25.md#studio-fixes).
+
+Open **Categories → Failed translations** to review unresolved translation attempts across all feeds for the signed-in account. The sidebar count updates after a translation queue drains and every 20 seconds while the tab is visible. Open the category or use Refresh to check immediately. Each page shows up to ten entries, newest failures first. Retry translation uses the normal Reader translation service. A successful translation or restored version removes the failure. An updated source clears its old failure when the Reader next encounters it.
+
+Tracking starts when this build runs. Earlier browser-only errors cannot be reconstructed. Unattempted articles, cancelled jobs and failed regeneration of an already usable translation are excluded. The Reader adds a local SQLite table per translation workspace on first use. It stores the article ID, source fingerprint, timestamp and Reader error message. Article details use the authenticated entry endpoint. No Miniflux category is created. Older builds ignore the extra table. Clearing the translation cache also clears its failure index.
+
+Offline acceptance uses the synthetic playback server on port 8096. Build from frontend with `npm.cmd run build -- --mode playback --outDir ../.tools/failurepreview` and run `node failed-translations.cjs`. The test substitutes the failure list and retry response in the browser. The API tests cover persistence, isolation, pagination, stale sources and recovery.

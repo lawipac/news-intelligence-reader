@@ -9,6 +9,25 @@ from test_translation import response
 
 from app import main as m
 from app.audio_cache import Cache
+from app.mandarin import Preferences, briefing
+
+
+@pytest.mark.parametrize(
+    "title,excerpt,headline,expected",
+    [
+        ("标题", "新闻", False, "标题。——新闻"),
+        ("标题？", " 新闻 ", False, "标题？——新闻"),
+        ("标题", "新闻", True, "标题"),
+        ("标题", " ", False, "标题"),
+    ],
+)
+def test_mandarin_title_pause(title, excerpt, headline, expected):
+    state = {
+        "source": "fixture",
+        "active": {"id": 1, "title": title, "excerpt": excerpt},
+    }
+    _, request, _ = briefing(1, state, Preferences(headline=headline))
+    assert request["input"] == expected
 
 
 @pytest.fixture
@@ -32,7 +51,7 @@ def bilingual(monkeypatch, tmp_path):
             return httpx.Response(200, json={"revision": "f" * 64})
         if r.url.path.endswith("translate"):
             return response()
-        assert json.loads(r.content)["input"] == "标题。新闻"
+        assert json.loads(r.content)["input"] == "标题。——新闻"
         return httpx.Response(
             200,
             content=fixture_wav(),

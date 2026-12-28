@@ -1,10 +1,37 @@
 <script setup lang="ts">
 import LibraryManager, { type Subscription } from "./LibraryManager.vue";
-import { management, playbackReview } from "./account";
+import { managementVersion, management, playbackReview } from "./account";
 const manager = ref<InstanceType<typeof LibraryManager>>();
 const feed = ref<Subscription>();
 import AccountMenu from "./AccountMenu.vue";
 import { deployed, multi, deviceHeaders } from "./account";
+import SearchTree from "./SearchTree.vue";
+const searchTree = ref<InstanceType<typeof SearchTree>>();
+const search = ref("");
+function searchHistory(query: string) {
+  showingFailures.value = false;
+  category.value = undefined;
+  feed.value = undefined;
+  view.value = views[1];
+  search.value = query;
+  window.scrollTo(0, 0);
+  void load();
+}
+import FailedTranslations from "./FailedTranslations.vue";
+const failures = ref<InstanceType<typeof FailedTranslations>>();
+const showingFailures = ref(false),
+  failureCount = ref(0);
+function openFailures() {
+  menu.value = false;
+  showingFailures.value = true;
+  window.scrollTo(0, 0);
+}
+function resolvedFailure(id: number) {
+  if (tr.value?.rows[id]) {
+    delete tr.value.errors[id];
+    void tr.value.refresh([id]).catch(() => {});
+  }
+}
 import TranslationPanel from "./TranslationPanel.vue";
 import {
   Languages,
@@ -196,6 +223,8 @@ const {
   find: (id: number) => entries.value.find((item) => item.id === id),
 }));
 const blocked = computed(() => busy.value || !!pending.value);
+// Rows removed from the screen still occupy source offsets in All/Starred.
+let retiredMatches = 0;
 const offset = computed(
   () => entries.value.filter((item) => matches(item, view.value.id)).length,
 );
@@ -234,12 +263,17 @@ watchEffect((stop) => {
 const hasMore = ref(false);
 watchEffect(() => {
   document.title = signed.value
-    ? title(counts.value, view.value.id, category.value, feed.value)
+    ? showingFailures.value
+      ? "Failed translations · News Intelligence Reader"
+      : title(counts.value, view.value.id, category.value, feed.value)
     : "News Intelligence Reader";
 });
 let generation = 0;
 let retry: () => void;
 function clear() {
+  search.value = "";
+  showingFailures.value = false;
+  failureCount.value = 0;
   translated.value = false;
   generation++;
   reset();
@@ -255,6 +289,7 @@ function clear() {
   lastRefresh.value = "";
   latency.value = undefined;
   queueExtra.value = undefined;
+  retiredMatches = 0;
   scope = "";
   connection.value = "Waiting";
   freshness.value = "";
@@ -383,6 +418,50 @@ function anchor() {
   };
 }
 const queueExtra = ref<Entry>();
+async function turnPage(
+  played: ReadonlySet<number>,
+  seen: ReadonlySet<number>,
+  refill: boolean,
+  current: () => boolean,
+) {
+  const original = scope;
+  const valid = () => signed.value && current() && scope === original;
+  const deadline = Date.now() + 25000;
+  // Let the last automatic read settle before computing the next unread offset.
+  await nextTick();
+  while (valid() && blocked.value && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  if (!valid()) return [];
+  if (blocked.value) throw Error("Still synchronizing. Retry Play All.");
+  const remaining = () =>
+    entries.value.filter(
+      (row) => !seen.has(row.id) && matches(row, view.value.id),
+    );
+  while (refill && !remaining().length && hasMore.value && valid()) {
+    const count = entries.value.length;
+    await load(true);
+    if (!valid()) return [];
+    if (error.value || (entries.value.length <= count && hasMore.value))
+      throw Error("Could not load the next page. Retry Play All.");
+  }
+  const next = refill ? remaining() : [];
+  if (refill && !next.length) return [];
+  const previous = entries.value.length;
+  entries.value = entries.value.filter((row) => {
+    if (
+      !played.has(row.id) ||
+      uncertain.has(row.id) ||
+      row.id === detail.value?.id
+    )
+      return true;
+    if (matches(row, view.value.id)) retiredMatches++;
+    return false;
+  });
+  total.value -= previous - entries.value.length;
+  if (selected.value && !entries.value.some((row) => row.id === selected.value))
+    selected.value = undefined;
+  return next;
+}
 async function reveal(id: number, current: () => boolean, ahead = false) {
   const original = scope;
   const valid = () => signed.value && original === scope && current();
@@ -425,11 +504,12 @@ async function load(append = false, force = false) {
   if (pending.value) return;
   cancelCounts();
   const current = ++generation;
-  const nextScope =
-    view.value.id +
-    "-" +
-    (category.value?.id ?? 0) +
-    (feed.value ? "-" + feed.value.id : "");
+  const nextScope = search.value
+    ? "search:" + search.value
+    : view.value.id +
+      "-" +
+      (category.value?.id ?? 0) +
+      (feed.value ? "-" + feed.value.id : "");
   const same = scope === nextScope;
   const position = force && same && !append ? anchor() : undefined;
   const start = performance.now();
@@ -451,7 +531,7 @@ async function load(append = false, force = false) {
   if (connection.value === "Unavailable") connection.value = "Reconnecting";
   const query = new URLSearchParams({
     view: view.value.id,
-    offset: String(append ? offset.value : 0),
+    offset: String(append ? retiredMatches + offset.value : 0),
   });
   if (position)
     query.set(
@@ -460,6 +540,7 @@ async function load(append = false, force = false) {
         Math.min(90, Math.max(30, entries.value.length, position.index + 10)),
       ),
     );
+  if (search.value) query.set("search", search.value);
   const counterQuery = new URLSearchParams({ refresh: String(force) });
   if (category.value) {
     query.set("category", String(category.value.id));
@@ -515,6 +596,7 @@ async function load(append = false, force = false) {
         page.offset < page.total)
     )
       throw Error("Page unavailable. Refresh the list.");
+    if (search.value) searchTree.value?.remember(search.value, page.total);
     scope = nextScope;
     categories.value = cats;
     counts.value = latest;
@@ -526,8 +608,10 @@ async function load(append = false, force = false) {
         category.value =
           cats.find((c) => c.id === category.value?.id) ?? category.value;
     }
-    total.value = page.total + entries.value.length - offset.value;
-    hasMore.value = offset.value < page.total;
+    if (!append) retiredMatches = 0;
+    const cursor = retiredMatches + offset.value;
+    total.value = page.total + entries.value.length - cursor;
+    hasMore.value = cursor < page.total;
     if (live.value && editable.value) historyOk.value = page.historyAvailable;
     if ((!live.value || editable.value) && !page.historyAvailable)
       notice.value = "Activity history unavailable.";
@@ -620,6 +704,7 @@ async function open(item: Entry) {
 }
 const help = ref<HTMLDialogElement>();
 const keys = computed(() => [
+  ...(management ? [["/", "Search article history"]] : []),
   ...(translated.value
     ? [
         ["T", "Translate or toggle translation"],
@@ -640,6 +725,27 @@ const keys = computed(() => [
 ]);
 function key(event: KeyboardEvent) {
   if (multi && location.pathname === "/admin") return;
+  if (
+    event.key === "/" &&
+    searchTree.value &&
+    shortcuts.value &&
+    !blocked.value &&
+    !event.repeat &&
+    !event.isComposing &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    !document.querySelector("dialog[open]") &&
+    !(event.target as HTMLElement).closest(
+      "input,textarea,select,[contenteditable]",
+    )
+  ) {
+    event.preventDefault();
+    searchTree.value.open();
+    return;
+  }
+  if (showingFailures.value) return;
   if (document.querySelector("dialog.account[open]")) return;
   if (help.value?.open || audio.value?.opened()) return;
   if (
@@ -809,7 +915,7 @@ onUnmounted(() => {
     <strong>
       News Intelligence Reader
       <small class="reader-version" title="Reader version">{{
-        management ? "v3H.22" : multi ? "v3G.17" : "v3F.15"
+        management ? managementVersion : multi ? "v3G.17" : "v3F.15"
       }}</small>
     </strong>
     <AudioPanel
@@ -821,7 +927,9 @@ onUnmounted(() => {
       :mandarin="mandarin"
       :translated-audio="(id: number) => tr?.refresh([id]).catch(() => {})"
       :items="entries"
+      :turn-page="turnPage"
       :reveal="reveal"
+      :search="search"
       :view="view.id"
       :feed="feed?.id"
       :category="category?.id"
@@ -883,8 +991,10 @@ onUnmounted(() => {
         v-for="v in views"
         :key="v.id"
         :disabled="blocked"
-        :aria-pressed="v.id === view.id"
+        :aria-pressed="!showingFailures && !search && v.id === view.id"
         @click="
+          showingFailures = false;
+          search = '';
           view = v;
           load();
         "
@@ -902,27 +1012,49 @@ onUnmounted(() => {
           }}<span class="sr-only"> unread</span></sup
         >
       </button>
+      <SearchTree
+        v-if="management"
+        ref="searchTree"
+        :active="showingFailures ? '' : search"
+        :blocked="blocked"
+        @choose="searchHistory"
+      />
       <LibraryManager
         v-if="management"
         ref="manager"
         :blocked="blocked"
         :counts="counts?.categories"
+        :inactive="showingFailures || !!search"
         :current-group="category?.id"
         :feed="feed?.id"
         @choose="
           (c, f) => {
+            showingFailures = false;
+            search = '';
             category = c;
             feed = f;
             load(false, true);
           }
         "
-      />
+      >
+        <button
+          v-if="translated"
+          :disabled="blocked"
+          :aria-pressed="showingFailures"
+          @click="openFailures"
+        >
+          <Languages />Failed translations<sup v-if="failureCount">{{
+            failureCount
+          }}</sup>
+        </button>
+      </LibraryManager>
       <template v-else
         ><small>CATEGORIES</small>
         <button
           :disabled="blocked"
-          :aria-pressed="!category"
+          :aria-pressed="!showingFailures && !category"
           @click="
+            showingFailures = false;
             category = undefined;
             load();
           "
@@ -930,11 +1062,24 @@ onUnmounted(() => {
           <Folder />All categories
         </button>
         <button
+          v-if="translated"
+          :disabled="blocked"
+          :aria-pressed="showingFailures"
+          @click="openFailures"
+        >
+          <Languages />Failed translations<sup v-if="failureCount">{{
+            failureCount
+          }}</sup>
+        </button>
+
+        <button
           v-for="c in categories"
           :key="c.id"
           :disabled="blocked"
-          :aria-pressed="category?.id === c.id"
+          :aria-pressed="!showingFailures && category?.id === c.id"
           @click="
+            showingFailures = false;
+            search = '';
             category = c;
             load();
           "
@@ -1106,7 +1251,15 @@ onUnmounted(() => {
         <RefreshCw />Refresh
       </button>
     </dialog>
-    <main>
+    <FailedTranslations
+      v-if="translated"
+      ref="failures"
+      :open="showingFailures"
+      :api="api"
+      @count="failureCount = $event"
+      @resolved="resolvedFailure"
+    />
+    <main v-show="!showingFailures">
       <p v-if="playbackReview" class="meta">
         Offline playback review · Silent 10-second clips · Match sample IDs when
         titles repeat
@@ -1115,7 +1268,10 @@ onUnmounted(() => {
         class="flex items-center gap-3"
         :class="{ 'live-toolbar': live || playbackReview }"
       >
-        <h1>{{ feed?.title || category?.title || view.name }}</h1>
+        <h1 v-if="search" class="min-w-0 truncate" :title="search">
+          Search · {{ search }}
+        </h1>
+        <h1 v-else>{{ feed?.title || category?.title || view.name }}</h1>
         <div v-if="audio" class="play-menu ml-auto">
           <button
             aria-label="Play All"
@@ -1184,6 +1340,7 @@ onUnmounted(() => {
       <TranslationPanel
         v-if="translated"
         ref="tr"
+        @outcome="failures?.refresh()"
         :listening-mode="mandarin ? audio?.q.mode : undefined"
         @display-selection="
           (mode) => {
@@ -1198,6 +1355,7 @@ onUnmounted(() => {
         :queue="audio?.queueIds() ?? []"
         :feed="feed?.id"
         :category="category?.id"
+        :search="search"
         :view="view.id"
       />
       <p class="meta" aria-live="polite">
@@ -1372,7 +1530,9 @@ onUnmounted(() => {
       </p>
       <template v-if="detail">
         <small>RSS FEED CONTENT</small>
-        <small v-if="playbackReview" class="meta">Sample #{{ detail.id }}</small>
+        <small v-if="playbackReview" class="meta"
+          >Sample #{{ detail.id }}</small
+        >
         <ArticleActions
           :audio="audio"
           :item="detail"

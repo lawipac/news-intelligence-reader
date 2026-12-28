@@ -5,3 +5,7 @@ docs/mandarin-dash-pause.patch text eol=lf whitespace=-blank-at-eol
 docs/kokoro-sterling.patch text eol=lf whitespace=-blank-at-eol
 docs/mandarin-studio-3H19.patch text eol=lf whitespace=-blank-at-eol
 docs/mandarin-studio-3H21.patch text eol=lf whitespace=-blank-at-eol
+docs/kokoro-regnal-ordinals.patch text eol=lf whitespace=-blank-at-eol
+docs/translation-studio-title-counts.patch text eol=lf whitespace=-blank-at-eol
+docs/translation-studio-title-counts-million.patch text eol=lf whitespace=-blank-at-eol
+docs/translation-studio-calendar.patch text eol=lf whitespace=-blank-at-eol

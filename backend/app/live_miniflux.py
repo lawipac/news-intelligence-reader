@@ -110,6 +110,7 @@ class ReadOnlyMiniflux(ReaderSource):
         if not PATH.fullmatch(path) or params.keys() - {
             "counts",
             "globally_visible",
+            "search",
             "limit",
             "offset",
             "order",

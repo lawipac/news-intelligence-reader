@@ -2,11 +2,11 @@
 
 ## Permanent activation
 
-**Completed 28 December 2026.** [v3H.22](http://127.0.0.1:8080/) runs on loopback. The active configuration is `READER_MULTI_ACCOUNTS=all`. This does not change the network binding, publish a service or configure a Windows startup task. The existing Miniflux origin, interactive flags, external credential store and local studio configuration remain required.
+**Completed 28 December 2026.** [v3H.25](http://127.0.0.1:8080/) runs on loopback. The active configuration is `READER_MULTI_ACCOUNTS=all`. This does not change the network binding, publish a service or configure a Windows startup task. The existing Miniflux origin, interactive flags, external credential store and local studio configuration remain required.
 
 - [x] Users authenticate with Miniflux. Reader provisions or recovers each user's own reader-app key at sign-in. No bulk account migration or password storage is required. Numeric identity controls access, including after a rename. Reader suspensions persist across restarts.
 - [x] Administrators can inspect the directory and manage another user's Reader access and sessions after reauthentication. User creation, passwords and Miniflux role changes remain in Miniflux. The approved live feature set includes profile language and time zone, subscription management, English and Mandarin narration, translation, queue controls and background preparation.
-See the [v3H.22 activation checks](LISTENING.md#v3h22-live-verification-and-activation) for the current release. The following results cover the original v3H.18 rollout.
+See the [v3H.25 activation checks](RELEASES_3H23_25.md#v3h25) for the current release. The following results cover the original v3H.18 rollout.
 
 - [x] Pre-activation backup under the Windows user's local Reader directory in reader316/backup318. Database integrity and file comparisons passed before and after login verification. The comparison covered two account records, 158 WAV files, 158 clip records, 124 translation versions, 40 activity records and the existing schedule. Review caches were kept separate.
 - [x] 225 backend tests with sockets blocked, 13 frontend unit tests, eight multi-user browser regressions, lint, type checks and the accounts build passed. Additional mocked users covered registration outside the old list, concurrent sign-in, suspension and re-enabling across restart, renaming and loss of admin rights.
@@ -18,7 +18,7 @@ From the repo root with the existing private configuration and dependencies, sto
 
 ```powershell
 Set-Location frontend
-npm.cmd run build -- --mode accounts --outDir ../.tools/dist322accounts
+npm.cmd run build -- --mode accounts --outDir ../.tools/dist325accounts
 Set-Location ../backend
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8080 --no-access-log
 ```
@@ -114,3 +114,11 @@ The previous two-account review ran on port 8095. It is now offline. The followi
 - [x] Owner approved the full review. The temporary live service was retired after activation.
 
 For an approved restart, build from frontend with `npm.cmd run build -- --mode reviewlive --outDir ../.tools/dist3h18` and run `.\.venv\Scripts\python.exe -B review_management.py --temporary-live-review` from backend. Stop only that review process to take the preview offline. Its isolated storage survives restarts. Stopping the preview does not undo live changes.
+
+## Saved history searches
+
+Press / or click the magnifying glass beside Search and enter English keywords. Enter runs a new search across original articles available to the signed-in account, including read and unread items. The Reader uses the [Miniflux 2.3.5 entries search parameter](https://github.com/miniflux/v2/blob/2.3.5/internal/api/entry_handlers.go) with normal global visibility. Results depend on retained entries and upstream indexing. Local translations and purged articles are outside this search.
+
+The Search branch numbers queries in display order. The account stores up to 20 distinct queries of up to 120 characters each. The last result count refreshes when the search runs. Hover over a truncated label for the full query. The superscript × removes the saved query even when there are zero matches. Undo restores the last removed query during this session. Removing a query leaves subscriptions, articles, translations and recordings intact.
+
+Check the popup, pagination, collapse, empty results, tooltip, deletion, Undo and persistence with the synthetic browser test in frontend/search-review.cjs on port 8098. The fixture matches terms case-insensitively and does not emulate the full Miniflux search engine. See the [completed read-only verification](RELEASES_3H23_25.md#v3h25) for the live results and timestamp tie behavior.

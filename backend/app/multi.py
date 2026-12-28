@@ -38,6 +38,16 @@ rules = TypeAdapter(list[Rule])
 ratings = TypeAdapter(dict[int, Literal["Good", "Needs work", "Unsure"]])
 
 
+def valid_search(text):
+    return (
+        isinstance(text, str)
+        and 0 < len(text) <= 120
+        and text.isprintable()
+        and text == text.strip()
+        and any(c.isalnum() for c in text)
+    )
+
+
 def valid_preference(key, value):
     if len(value) > 20000:
         return False
@@ -48,6 +58,21 @@ def valid_preference(key, value):
             return all(
                 0 <= i < len(voice_review.SAMPLES) for i in ratings.validate_json(value)
             )
+        if key == "reader.searches":
+            rows = json.loads(value)
+            return (
+                isinstance(rows, list)
+                and len(rows) <= 20
+                and all(
+                    isinstance(row, dict)
+                    and set(row) == {"query", "total"}
+                    and valid_search(row["query"])
+                    and type(row["total"]) is int
+                    and 0 <= row["total"] <= 2**53 - 1
+                    for row in rows
+                )
+                and len({row["query"].lower() for row in rows}) == len(rows)
+            )
         if len(value) > 32:
             return False
         key = (
@@ -57,6 +82,8 @@ def valid_preference(key, value):
         )
         if key in ("reader.rate", "reader.zhRate"):
             return float(value) in (0.75, 0.85, 0.9, 0.95, 1, 1.1, 1.25, 1.5, 1.75, 2)
+        if key == "reader.barOpacity":
+            return value.isascii() and value.isdigit() and 0 <= int(value) <= 100
         if key == "reader.languageGap":
             return value.isascii() and value.isdigit() and 0 <= int(value) <= 5000
         return value in {
@@ -101,7 +128,7 @@ def create(
         dist = DIST.parent / "dist3h18"
         allow = registry.allow
     elif site:
-        dist = DIST.parent / "dist322accounts"
+        dist = DIST.parent / "dist325accounts"
         allow = registry.allow
     elif management:
         from .management_fixture import ManagementFixture
@@ -267,7 +294,7 @@ def create(
     async def health():
         return {
             "synthetic": not live,
-            "version": "3H.22" if management else "3G.17",
+            "version": "3H.25" if site else "3H.22" if management else "3G.17",
         }
 
     def profile(s):
@@ -472,7 +499,12 @@ def create(
         offset: int = Query(0, ge=0, le=1000000),
     ):
         w = context.get()
+        search = request.query_params.get("search")
         feed = request.query_params.get("feed")
+        if search is not None and (
+            not valid_search(search) or feed or category or view != "all"
+        ):
+            raise HTTPException(422, "Invalid history search")
         if feed and management:
             if (
                 not feed.isascii()
@@ -483,7 +515,7 @@ def create(
                 raise HTTPException(422, "Invalid feed")
             page = await filtered(w.source, view, category, limit, offset, int(feed))
         else:
-            page = await w.source.entries(view, category, limit, offset)
+            page = await w.source.entries(view, category, limit, offset, search=search)
         w.remember(page.items)
         return page
 

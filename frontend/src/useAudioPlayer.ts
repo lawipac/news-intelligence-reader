@@ -124,12 +124,13 @@ export function useAudioPlayer(p: Inputs) {
       const key = viewKey();
       collecting.value = true;
       try {
-        const list = await q.collect("all");
+        const { list, more } = await q.snapshot("all");
         if (op !== collection || closed || q.rows.length) return;
         if (key !== viewKey()) {
           q.warning = "View changed. Choose Play All to load this view.";
           return;
         }
+        flow = continuous(list, more);
         q.rows = list;
         queueView = key;
         q.listened = 0;
@@ -179,10 +180,26 @@ export function useAudioPlayer(p: Inputs) {
     prefs.setItem("reader.rate", String(speed.value));
     prefs.setItem("reader.volume", String(volume.value));
   }
+  // Play All uses a bounded active batch. Keep only IDs across batch boundaries.
+  function continuous(list: Track[], more: boolean) {
+    return {
+      seen: new Set(list.map((row) => row.id)),
+      played: new Set<number>(),
+      more,
+    };
+  }
+  let flow: ReturnType<typeof continuous> | undefined;
+  let proposedFlow: typeof flow;
   let queueView = "";
   function viewKey() {
-    return p.view + "-" + (p.category ?? 0) + (p.feed ? "-" + p.feed : "");
+    return p.search
+      ? "search:" + p.search
+      : p.view + "-" + (p.category ?? 0) + (p.feed ? "-" + p.feed : "");
   }
+  // Replay remains available until the user leaves this article list.
+  watch(viewKey, () => {
+    if (q.complete) clear();
+  });
   function keepVisible(position = false) {
     const row = document.querySelector<HTMLElement>(
       'article[data-track="' + q.current + '"]',
@@ -349,6 +366,7 @@ export function useAudioPlayer(p: Inputs) {
       q.current = q.rows[q.index + 1].id;
       q.position = 0;
     }
+    pausedRefill = false;
     remainingGap = 0;
     collection++;
     collecting.value = false;
@@ -365,6 +383,9 @@ export function useAudioPlayer(p: Inputs) {
   }
   function clear() {
     halt();
+    flow = undefined;
+    queueView = "";
+    positioned = undefined;
     resetLanguage();
     failedIds.clear();
     missed.en = missed.zh = 0;
@@ -380,6 +401,7 @@ export function useAudioPlayer(p: Inputs) {
     q.persist();
   }
   function finish() {
+    flow = undefined;
     release();
     phase.value = "idle";
     q.complete = true;
@@ -431,20 +453,62 @@ export function useAudioPlayer(p: Inputs) {
   function nextAfterEnd() {
     transition = undefined;
     const next = q.rows[q.index + 1];
-    if (!next) {
+    if (!next && !(flow?.more && inQueueView())) {
       finish();
       return;
     }
     const token = version;
     phase.value = "between";
     gapDue = performance.now() + q.gap;
-    q.persist(next.id);
+    q.persist(next?.id);
     timer = window.setTimeout(() => {
       if (token !== version) return;
-      const successor = q.rows[q.index + 1];
-      if (successor) void start(successor.id);
-      else finish();
+      void advance(token);
     }, q.gap);
+  }
+  async function advance(token: number) {
+    const batch = flow;
+    const refill = !q.rows[q.index + 1] && batch?.more;
+    if (batch && inQueueView() && (refill || batch.played.size >= 30)) {
+      const valid = () =>
+        !closed && version === token && batch === flow && inQueueView();
+      try {
+        const items = await p.turnPage(
+          batch.played,
+          batch.seen,
+          !!refill,
+          valid,
+        );
+        if (token !== version || closed) return;
+        if (valid()) {
+          batch.played.clear();
+          if (refill && items.length && !q.rows[q.index + 1]) {
+            const list = items.slice(0, q.limit).map(({ id, title }) => ({
+              id,
+              title,
+              state: "waiting" as const,
+            }));
+            if (q.reverse) list.reverse();
+            for (const item of list) batch.seen.add(item.id);
+            q.rows = list;
+            ahead.clear();
+            failedIds.clear();
+            q.warning = "";
+            void start(list[0].id);
+            return;
+          }
+        }
+      } catch (e) {
+        if (valid()) {
+          finish();
+          q.warning = (e as Error).message;
+        }
+        return;
+      }
+    }
+    const successor = q.rows[q.index + 1];
+    if (successor) void start(successor.id);
+    else finish();
   }
   function failed(e: unknown) {
     const msg = (e as Error).message;
@@ -573,6 +637,7 @@ export function useAudioPlayer(p: Inputs) {
     const row = q.rows.find((r) => r.id === id);
     if (!row || closed) return;
     transition = undefined;
+    pausedRefill = false;
     remainingGap = 0;
     if (!resuming) {
       resetLanguage(temporary);
@@ -678,8 +743,10 @@ export function useAudioPlayer(p: Inputs) {
         if (
           row.state === "played" &&
           order.value.every((lang) => q.heard.includes(lang))
-        )
+        ) {
+          flow?.played.add(id);
           p.completed?.(id);
+        }
         q.position = 0;
         failures = 0;
         nextAfterEnd();
@@ -730,11 +797,17 @@ export function useAudioPlayer(p: Inputs) {
       if (token === version) failed(e);
     }
   }
+  let pausedRefill = false;
   function toggle() {
     const a = player.value;
     if (phase.value === "between" || phase.value === "preparing") {
       if (phase.value === "between")
         remainingGap = Math.max(0, gapDue - performance.now());
+      pausedRefill =
+        phase.value === "between" &&
+        !transition &&
+        !q.rows[q.index + 1] &&
+        !!flow?.more;
       clearTimeout(timer);
       if (phase.value === "between" && !transition && q.rows[q.index + 1]) {
         resetLanguage();
@@ -746,6 +819,18 @@ export function useAudioPlayer(p: Inputs) {
       active.value = q.current;
       n.notice = "Paused";
       q.persist();
+      return true;
+    }
+    if (phase.value === "paused" && pausedRefill) {
+      pausedRefill = false;
+      n.notice = "";
+      phase.value = "between";
+      const token = version;
+      gapDue = performance.now() + remainingGap;
+      timer = window.setTimeout(() => {
+        if (version === token) void advance(token);
+      }, remainingGap);
+      remainingGap = 0;
       return true;
     }
     if (phase.value === "paused" && remainingGap > 0 && q.current) {
@@ -807,6 +892,7 @@ export function useAudioPlayer(p: Inputs) {
     };
     if (old) q.rows = q.rows.filter((r) => r.id !== id);
     row.state = "waiting";
+    flow?.seen.add(id);
     q.rows.splice(next ? q.index + 1 : q.rows.length, 0, row);
     if (!q.current) q.current = id;
     q.complete = false;
@@ -870,18 +956,20 @@ export function useAudioPlayer(p: Inputs) {
     collecting.value = true;
     try {
       const key = viewKey();
-      const list = await q.collect(mode);
+      const { list, more } = await q.snapshot(mode);
+      const incoming = mode === "all" ? continuous(list, more) : undefined;
       if (op !== collection) return;
       if (key !== viewKey()) {
         q.warning = "View changed. Choose Play All again.";
         return;
       }
       if (q.rows.length && !q.complete) {
+        proposedFlow = incoming;
         proposedView = key;
         proposal.value = list;
       } else {
         queueView = key;
-        replace(list);
+        replace(list, incoming);
       }
     } catch (e) {
       if (op === collection) q.warning = (e as Error).message;
@@ -889,7 +977,9 @@ export function useAudioPlayer(p: Inputs) {
       if (op === collection) collecting.value = false;
     }
   }
-  function replace(list: Track[]) {
+  function replace(list: Track[], incoming?: typeof flow) {
+    flow = list === proposal.value ? proposedFlow : incoming;
+    proposedFlow = undefined;
     if (list === proposal.value) queueView = proposedView;
     proposal.value = undefined;
     positioned = undefined;
@@ -911,6 +1001,7 @@ export function useAudioPlayer(p: Inputs) {
     );
     if (merged.length < new Set([...q.rows, ...list].map((r) => r.id)).size)
       q.warning = "Queue limit reached.";
+    for (const item of merged) flow?.seen.add(item.id);
     q.rows = merged;
     proposal.value = undefined;
     q.persist();

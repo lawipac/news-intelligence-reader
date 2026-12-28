@@ -51,6 +51,52 @@ const assert = require("node:assert/strict");
     await p.waitForSelector('article.read[data-track="' + id + '"]');
     await btn("Close audio bar and clear queue").click();
     console.log("PASS unmodified mock backend");
+
+    // Shorten Play All to one actual bilingual article so both clips finish.
+    await p.route("**/api/listening/snapshot?*", async (route) => {
+      const response = await route.fetch();
+      const snapshot = await response.json();
+      await route.fulfill({
+        response,
+        json: { rows: snapshot.rows.slice(0, 1), total: 1, partial: false },
+      });
+    });
+    await btn("Play All").click();
+    await active.waitFor();
+    await btn("Pause playback").click();
+    await btn("All articles").click();
+    await btn("Resume playback").waitFor();
+    await p
+      .getByRole("button", { name: /^Unread/ })
+      .first()
+      .click();
+    await btn("Resume playback").click();
+    await btn("Replay").waitFor({ timeout: 40000 });
+    await btn("Refresh").click();
+    await btn("Load more").click();
+    await p.locator("article").nth(30).waitFor();
+    assert(await btn("Replay").isVisible());
+    const cleared = p.waitForResponse((response) => {
+      const req = response.request();
+      return (
+        req.url().endsWith("/api/listening/session") &&
+        req.method() === "PUT" &&
+        req.postDataJSON().rows.length === 0
+      );
+    });
+    await btn("All articles").click();
+    assert((await cleared).ok());
+    await p.locator(".listen-bar").waitFor({ state: "detached" });
+    const restored = p.waitForResponse(
+      (r) =>
+        r.url().endsWith("/api/listening/session") &&
+        r.request().method() === "GET",
+    );
+    await p.reload();
+    assert.equal((await (await restored).json()).queue, null);
+    console.log(
+      "PASS completed queue cleared on view change and stayed cleared after reload",
+    );
   } catch (e) {
     console.log((await p.locator("body").innerText()).slice(-470));
     throw e;

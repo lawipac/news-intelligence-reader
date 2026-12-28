@@ -1,4 +1,6 @@
 import { shallowRef } from "vue";
+export const managementVersion =
+  import.meta.env.MODE === "accounts" ? "v3H.25" : "v3H.22";
 export const staged = import.meta.env.MODE === "reviewlive";
 export const deployed = staged || import.meta.env.MODE === "accounts";
 export const playbackReview = import.meta.env.MODE === "playback";
@@ -64,6 +66,8 @@ export function scopeName(key: string) {
 }
 const shared = new Set([
   "reader.rate",
+  "reader.barOpacity",
+  "reader.searches",
   "reader.zhRate",
   "reader.mode",
   "reader.languageGap",

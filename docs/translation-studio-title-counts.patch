@@ -1,0 +1,77 @@
+--- a/quality.py
++++ b/quality.py
+@@ -52,8 +52,16 @@
+ YEARS = re.compile(r"\b(" + "|".join(WORDS) + r")(?=[ -]years?\b)", re.I)
+ 
+ 
++# Count nouns distinguish thousands from resolution, distance and model labels.
++COUNT_K = re.compile(
++    r"(?<![\w.])(\d+(?:,\d{3})*(?:\.\d+)?)[kK](?=\s+(?:(?i:Canadians|Americans|Australians|Britons|people|patients|workers|voters|residents|users|jobs|deaths|cases|homes|children|students|visitors))\b)"
++)
++
++
+ def normalize_source(text):
+     text = MONEY.sub(lambda m: m[1] + " " + SUFFIX[m[2].lower()], text)
++
++    text = COUNT_K.sub(r"\1 thousand", text)
+ 
+     def years(m):
+         # Do not turn the tail of a compound number into a smaller value.
+@@ -150,6 +158,25 @@
+     aligned = align_entities(source, text)
+     if aligned is None:
+         return False
++    # Compare regnal numbers and scaled counts without rewriting displayed text.
++    if re.search(r"\b[A-Z][a-z]+ [A-Z][a-z]+ [IVX]+\b", source):
++        aligned = (
++            aligned[0],
++            re.sub(
++                r"(?<![零一二三四五六七八九十百])([一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])(?=世(?!纪|界|代))",
++                lambda m: chinese_integer(m[1]),
++                aligned[1],
++            ),
++        )
++    if COUNT_K.search(source):
++        aligned = (
++            aligned[0],
++            re.sub(
++                r"(?<![零一二三四五六七八九十百千万亿点])([一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])(?=[万千](?![亿万千百十]))",
++                lambda m: chinese_integer(m[1]),
++                aligned[1],
++            ),
++        )
+     aligned = align(*aligned)
+     if aligned is None:
+         return False
+--- /dev/null
++++ b/test_count_titles.py
+@@ -0,0 +1,29 @@
++import pytest
++from quality import numeric_match, normalize_source
++from recovery import recover
++
++
++@pytest.mark.parametrize("suffix", ["二世", "Ⅱ", "2世"])
++@pytest.mark.parametrize("count", ["3万", "三万", "30,000"])
++def test_headlines(suffix, count):
++    pair = ["Photo of Pope John Paul II", "Nearly 30K Canadians attended"]
++    result = {
++        "title": "教皇约翰·保罗" + suffix + "的照片",
++        "excerpt": "近" + count + "加拿大人出席。",
++    }
++    assert recover(lambda *a, **kw: result, 1, pair, {})["attempts"] == 1
++
++
++@pytest.mark.parametrize("bad", ["30名", "3千", "30万", "三十万", ""])
++def test_scale(bad):
++    assert not numeric_match("30K Canadians", bad + "加拿大人")
++
++
++def test_guardrails():
++    assert not numeric_match("Pope John Paul II", "教皇约翰·保罗三世")
++    assert not numeric_match("Pope John Paul II", "教皇约翰·保罗")
++    assert (
++        normalize_source("4K video, 10K race, 30K temperature")
++        == "4K video, 10K race, 30K temperature"
++    )
++    assert normalize_source("30K Canadians") == "30 thousand Canadians"

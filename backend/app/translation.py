@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field, PositiveInt
 
 from .dispatch import Dispatcher
@@ -66,6 +66,9 @@ class Translations:
         self.db = sqlite3.connect(self.path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS translation_failures(
+          article INTEGER PRIMARY KEY, source TEXT NOT NULL,
+          failed INTEGER NOT NULL, reason TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS versions(
           id INTEGER PRIMARY KEY AUTOINCREMENT, article INTEGER NOT NULL,
           source TEXT NOT NULL, fingerprint TEXT NOT NULL, created INTEGER NOT NULL,
@@ -87,9 +90,17 @@ class Translations:
         self.pending = {}
 
     def remember(self, items):
+        items = list(items)
         for item in items:
             pair = (item.title.strip(), item.excerpt.strip())
             self.items[item.id] = (digest(["en", "zh-Hans", *pair]), pair)
+
+        if self.db.execute("SELECT 1 FROM translation_failures LIMIT 1").fetchone():
+            with self.db:
+                self.db.executemany(
+                    "DELETE FROM translation_failures WHERE article=? AND source<>?",
+                    ((item.id, self.items[item.id][0]) for item in items),
+                )
 
     def current(self, i, source):
         if i not in self.items or self.items[i][0] != source:
@@ -120,6 +131,13 @@ class Translations:
                     data["active"] = record
                     if not history:
                         break
+        if not data["active"]:
+            failure = self.db.execute(
+                "SELECT reason FROM translation_failures WHERE article=? AND source=?",
+                (i, source),
+            ).fetchone()
+            if failure:
+                data["failure"] = failure[0]
         return data
 
     def edit(self, i, e):
@@ -143,9 +161,30 @@ class Translations:
                     (i, e.source),
                 )
                 self.db.execute("UPDATE versions SET active=1 WHERE id=?", (e.version,))
+                self.db.execute(
+                    "DELETE FROM translation_failures WHERE article=?", (i,)
+                )
         return self.status(i, True)
 
     async def generate(self, i, j, slot, authorized):
+        try:
+            return await self._generate(i, j, slot, authorized)
+        except HTTPException as exc:
+            # Failed regeneration must never displace a usable translation.
+            if (
+                exc.status_code in (422, 503)
+                and authorized()
+                and self.items.get(i, (None,))[0] == j.source
+                and not self.status(i)["active"]
+            ):
+                with self.db:
+                    self.db.execute(
+                        "INSERT OR REPLACE INTO translation_failures VALUES(?,?,?,?)",
+                        (i, j.source, int(time.time() * 1000), exc.detail),
+                    )
+            raise
+
+    async def _generate(self, i, j, slot, authorized):
         try:
             async with asyncio.timeout(60), self.worker.slot(slot):
                 title, excerpt = self.current(i, j.source)
@@ -251,6 +290,9 @@ class Translations:
                         (i, j.source),
                     )
                     self.db.execute(
+                        "DELETE FROM translation_failures WHERE article=?", (i,)
+                    )
+                    self.db.execute(
                         "INSERT INTO versions(article,source,fingerprint,created,active,payload) VALUES(?,?,?,?,1,?)",
                         (
                             i,
@@ -318,6 +360,21 @@ def routes(service, authorize):
             "size": s.path.stat().st_size,
         }
 
+    @api.get("/failures")
+    async def failures(request: Request, offset: int = Query(0, ge=0)):
+        db = service(request).db
+        rows = db.execute(
+            "SELECT article AS id,source,reason,failed FROM translation_failures "
+            "ORDER BY failed DESC,article DESC LIMIT 10 OFFSET ?",
+            (offset,),
+        )
+        return {
+            "items": [dict(row) for row in rows],
+            "total": db.execute("SELECT count(*) FROM translation_failures").fetchone()[
+                0
+            ],
+        }
+
     @api.get("/{i}")
     async def history(request: Request, i: PositiveInt):
         return service(request).status(i, True)
@@ -338,6 +395,7 @@ def routes(service, authorize):
             raise HTTPException(409, "Translation jobs running")
         with s.db:
             s.db.execute("DELETE FROM versions")
+            s.db.execute("DELETE FROM translation_failures")
         s.db.execute("VACUUM")
         return {"cleared": True}
 

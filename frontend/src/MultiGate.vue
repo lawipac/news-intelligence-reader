@@ -3,7 +3,7 @@ import { ref, onMounted, nextTick } from "vue";
 import { Newspaper, Eye, EyeOff, ShieldCheck } from "@lucide/vue";
 import App from "./App.vue";
 import People from "./AccountManager.vue";
-import { management } from "./account";
+import { managementVersion, management } from "./account";
 import AdminReview from "./AdminReview.vue";
 const directory = ref(location.pathname === "/admin");
 const readerMounted = ref(!directory.value);
@@ -102,9 +102,10 @@ async function login() {
         <Newspaper class="brand" /><strong>News Intelligence Reader</strong>
       </div>
       <small v-if="deployed"
-        >MINIFLUX · {{ staged ? "LIVE REVIEW v3H.22" : "v3H.22" }}</small
+        >MINIFLUX ·
+        {{ staged ? "LIVE REVIEW v3H.22" : managementVersion }}</small
       ><small v-else
-        >OFFLINE REVIEW · {{ management ? "v3H.22" : "v3G.17" }}</small
+        >OFFLINE REVIEW · {{ management ? managementVersion : "v3G.17" }}</small
       >
       <h1>Sign in</h1>
       <p v-if="deployed">Use your Miniflux username and password.</p>
