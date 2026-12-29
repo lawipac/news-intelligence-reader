@@ -1,5 +1,7 @@
 # Upgrade
 
+Production uses the [signed deployment agent](agent/README.md). The procedure below is for standalone packages. Do not run manual replacement alongside an active deployment agent.
+
 Keep immutable image tags and release folders. Verify the new SHA256SUMS via a trusted channel. Review release notes, migration compatibility, changes in scripts and Compose, available storage and the last tested rollback. A first install and a routine image update are different operations.
 
 From /opt/news-reader as root, with a new release under a separate path

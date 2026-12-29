@@ -1,4 +1,22 @@
-# Phase 3I deployment review
+# Phase 3I completed · Deployment verification
+
+## Live verification · 30 December 2026 (Sydney)
+
+The public cutover used Reader v3H.26 at revision `6f24500`. The application version is independent of the deployment phase. These checks used live infrastructure. The earlier synthetic trials below have a separate scope.
+
+- [x] **Release and recovery.** The [agent record](agent/README.md) covers the verified private update and rollback between runs 10 and 11. The pre-cutover Reader export verified 739 files including 718 WAVs and 20 SQLite databases. The isolated restore decrypted saved credentials without network access. The PostgreSQL 17 restore had 14 public tables and no invalid indexes. Verified 765 News backup files and 37 www files against their manifests.
+- [x] **Ingress.** All four authoritative DNS servers, Google and Cloudflare returned the eg-au A and AAAA records. Both HTTPS paths reached the same Reader via Netmaker. Traefik recorded the original IPv6 client address. The upstream returned 403 before activation. After activation the HTML and JavaScript returned 200, certificates validated and Chrome rendered the sign-in form on each address. LAN IPv4 returned 200. The old review origin returned 403.
+- [x] **Privacy.** Both public paths returned 401 for anonymous `/api/admin/users` and 404 for `/v1/me` and `/api/deployment/idle`. The private Miniflux health endpoint returned 200 over authorized IPv4 and IPv6 and 403 from eg-au's external IPv6. Native port 8086 remains reachable on private interfaces outside Traefik.
+- [x] **Authenticated browser.** Signed in as dev over public IPv4 and opened Profile and security for account 3 without saving. Confirmed a Mandarin title and excerpt on an already-read entry. Browser playback advanced from English (9.75 s clip) to Mandarin (10.925 s clip). Paused after Mandarin started and signed out. All 30 compared IDs, read states and star flags matched. This exercised playback and existing translations, without a fresh inference benchmark, full listening review or account edits.
+- [x] **Service continuity.** Only the Reader was recreated for cutover. Its image, storage and secrets were retained. Miniflux and PostgreSQL start times were unchanged. Readiness, all three Studio health checks and Miniflux passed. Both listeners and the receive and deploy timers remained active.
+
+### Operational follow-up
+
+- [ ] Recheck the LAN resolver after its old AAAA expires. Public resolver tests bypassed this cache. The physical WAN IPv4 hairpin test timed out and is separate from public eg-au ingress.
+- [ ] Verify recovery after a real host reboot in an approved maintenance window. A guest reboot and enabled production units do not establish live reboot recovery.
+- [ ] Run an image vulnerability scan and review direct private port access and the Netmaker-only Traefik dashboard separately.
+
+## Historical offline trials
 
 ## Release candidate
 
@@ -18,13 +36,13 @@ The runtime was tested using Docker Engine 28.5.1 in isolated x86-64 Alpine Linu
 - [x] Docker daemon restart passed. A separate guest with a persistent virtual disk passed a full OS reboot with the same running container identity and matching account SQLite and master key checksums.
 - [x] Four-hour unattended Linux container run passed. Across 14,400 seconds, 1,431 cycles made 7,155 requests to the frontend, readiness, health and two protected endpoints. Each cycle required the expected success or authentication response. Reader process RSS rose from 74,664 KiB to a peak of 74,892 KiB and ended at 74,892 KiB. The synthetic state remained at 49,152 bytes. The final replacement and rollback checks passed and the guest exited successfully. This is an application availability test. Mocked playback and provider recovery were tested separately.
 
-## Owner review gates
+## Original review gates
 
-- [ ] Review the deployment settings and choose the actual Traefik integration and private access policy. Confirm the Miniflux release, internal alias, stable account identity and existing API clients.
-- [ ] Review resource limits and backup capacity on the intended host. Emulated timing is unsuitable for sizing production throughput.
-- [ ] Verify approved connectivity to the AI PC, then privately validate real accounts and cached media after a separately authorized migration. No VPS, live services or Windows production data were used in these trials.
-- [ ] Require explicit approval for live migration, proxy cutover and remote release publication. Phase 4A remains on hold.
+- [x] Select Traefik integration, private access policy and stable Miniflux identity.
+- [x] Review resource limits and backup capacity on the intended host. Emulated timing is unsuitable for sizing production throughput.
+- [x] Verify approved connectivity to the AI PC, then privately validate real accounts and cached media after a separately authorized migration. See live results above.
+- [x] Require explicit approval for live migration, proxy cutover and remote release publication. Phase 4A remains on hold.
 
 ## 3I.12A · Kit 1.0.1
 
-The unchanged v3H.26 image retains the earlier test record. In a disconnected Linux guest, Docker Compose v2.40.3 passed tests/network.sh using synthetic projects. Reader review and production origins rendered successfully. The review, private overlay and SSH-only variants kept three, two and one upstream bindings respectively. Only Miniflux joined the Reader network in the upstream project. The default network, pgdata name and original BASE_URL survived the merge with a mock worker. These checks validate configuration only. Proxy routing, address availability, firewall policy and real data migration remain untested.
+The unchanged v3H.26 image retains the earlier test record. In a disconnected Linux guest, Docker Compose v2.40.3 passed tests/network.sh using synthetic projects. Reader review and production origins rendered successfully. The review, private overlay and SSH-only variants kept three, two and one upstream bindings respectively. Only Miniflux joined the Reader network in the upstream project. The default network, pgdata name and original BASE_URL survived the merge with a mock worker. These checks validate configuration only. Live verification followed in 3I.12D and 3I.13.

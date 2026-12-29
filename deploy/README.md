@@ -1,8 +1,36 @@
 # News Intelligence Reader · Linux deployment kit
 
-Application v3H.26 · package 1.0.1 · Phase 3I.12A · Linux AMD64 · one FastAPI worker serving Vue and the API. No model weights, inference servers, GPU runtime, Miniflux or PostgreSQL in the image.
+Application v3H.26 · package 1.0.1 · Phase 3I complete · Linux AMD64 · one FastAPI worker serving Vue and the API. No model weights, inference servers, GPU runtime, Miniflux or PostgreSQL in the image.
 
 [Installation](INSTALL.md) · [Configuration](CONFIGURATION.md) · [Migration](MIGRATION.md) · [Upgrades](UPGRADE.md) · [Rollback](ROLLBACK.md) · [Security](SECURITY.md) · [Troubleshooting](TROUBLESHOOTING.md) · [Test record](VERIFICATION.md)
+
+## Production operations
+
+Gitea main is authoritative. GitHub is a mirror. An eligible push, including a documentation change, runs [CI](ci/README.md) and [registry publication](ci/PUBLICATION.md). The [agent](agent/README.md) verifies the signed release, waits for idle, takes a backup and observes health for five minutes after replacement. A successful Git push alone does not prove deployment. Check the active revision and health on News.
+
+| Ingress | Proxy source allowed on News | Listener on News |
+|---|---|---|
+| Public eg-au, A `66.226.145.169` and AAAA `2404:9400:268a:f200::ff:1` | `100.127.254.10/32` | `100.127.254.35:8080` via reader-netmaker.socket |
+| Internal www | `192.168.1.22/32` | `192.168.1.56:8080` via reader-review.socket |
+
+Both sockets forward to Docker on `127.0.0.1:8080`. The historical reader-review.socket name still serves LAN traffic. Keep it active. The Netmaker socket follows its network device. The public AAAA belongs to eg-au, not the News VPS. Both proxies preserve Host and terminate TLS.
+
+Use `READER_PUBLIC_URL=https://news.lawipac.com`, `MINIFLUX_URL=http://miniflux:8080` and the original `MINIFLUX_INSTANCE_ID=https://news.lawipac.com`. The last value identifies stored accounts. It is never the upstream request destination. The review hostname is no longer accepted.
+
+Only www routes `news-miniflux.lawipac.com` to native port 8086. Its allowlist covers the LAN, Netmaker and the approved IPv6 prefix. Private LAN and overlay port bindings bypass that middleware. Keep them off public NAT and apply network access controls separately.
+
+Read-only checks on News as an authorized operator
+
+```sh
+cd /opt/news-reader
+systemctl is-active reader-review.socket reader-netmaker.socket reader-receive.timer reader-deploy.timer
+docker compose ps
+docker compose exec -T reader python /app/probe.py --ready
+docker compose exec -T reader python /app/probe.py --dependencies
+docker inspect news-reader-reader-1 --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+```
+
+Compare [live acceptance results](VERIFICATION.md) before approving changes. Keep the private recovery kit separate from Git.
 
 ## Network plan
 

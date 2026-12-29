@@ -1,6 +1,6 @@
 # Install and privately review the Reader
 
-These are operator steps for a later approved deployment. Do not replace the existing public Miniflux route during private review. Use an x86-64 Linux host with Docker Engine, Compose 2.24.4 or newer for !override, Bash, util-linux, GNU coreutils and tar. Allow space for recordings and a second full snapshot. Confirm the selected host port is free. Use trusted release files, never an unverified tarball.
+For the active installation use [production operations](README.md) and the [signed deployment agent](agent/README.md). The steps below describe a fresh installation. Do not replace the existing public Miniflux route during private review. Use an x86-64 Linux host with Docker Engine, Compose 2.24.4 or newer for !override, Bash, util-linux, GNU coreutils and tar. Allow space for recordings and a second full snapshot. Confirm the selected host port is free. Use trusted release files, never an unverified tarball.
 
 ## 1. Prepare a separate project
 
@@ -114,7 +114,9 @@ docker compose config -q
 
 Repeat the www readiness command using Host news.lawipac.com. In /mnt/data/traefik/config/news-lawipac.yml manually change the existing news service URL from http://192.168.1.56:8086 to **http://192.168.1.56:8080**. See examples/traefik-file.yaml. Keep one router and the existing TLS settings. Verify HTTPS login, authenticated access and the absence of any public route to native Miniflux.
 
-## 6. Restrict native administration after cutover
+## 6. Alternative native administration bindings
+
+**Do not apply the following alternatives to the active www route.** The private Miniflux hostname currently depends on the News LAN binding on port 8086. Removing it would interrupt private administration. The current signed deployment uses host sockets and a loopback container. The manual release scripts above belong to the standalone kit.
 
 Default to SSH only. Verify the tunnel from your workstation first and open http://localhost:8086 using an unused local port 8086. This matches the existing Miniflux BASE_URL.
 

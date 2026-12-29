@@ -2,7 +2,9 @@
 
 The agent is separate from the CI job and Reader image. No production private key, live feed or VPS credentials are part of this kit.
 
-## 11M automatic updates for private review
+## 11M automatic updates
+
+Enabled during private review and retained after [public cutover](../VERIFICATION.md).
 
 This supersedes the paused setup below. Gitea is authoritative and GitHub is a mirror. Only successful push builds of the current main head with the pinned workflow, expected runner and job, matching publisher receipt and supported compatibility declaration qualify. Run IDs above 11 are the sequence. Intermediate revisions may be skipped.
 
@@ -91,8 +93,9 @@ Review before further work:
 - [x] Confirm rollback preserves current data and locks out repeated failures.
 - [ ] Review manual-only migration policy and retention recommendations.
 - [x] Authorize 11G for a disposable rootless Docker rehearsal on ubuntu-dev.
-- [ ] Before production, separately verify registry pulls by digest, production TCP probes, privileged service boundaries, actual client downtime, reboot recovery and multi-account listening.
-- [ ] Keep signer activation, production credentials, VPS assessment, installation, migration and public cutover behind their own gates.
+- [x] Verify registry pulls by digest, production TCP probes and privileged service boundaries.
+- [ ] Measure actual client downtime, live reboot recovery and simultaneous multi-account listening.
+- [x] Keep signer activation, production credentials, VPS assessment, installation, migration and public cutover behind their own gates.
 
 ## 11G isolated Linux rehearsal
 

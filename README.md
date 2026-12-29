@@ -1,5 +1,19 @@
 # News Intelligence Reader
 
+## Phase 3I completed · Reader v3H.26 in production
+
+[Open the Reader](https://news.lawipac.com) and sign in with your Miniflux account. Use [private Miniflux administration](https://news-miniflux.lawipac.com) from an authorized network. The public hostname serves the Reader API only.
+
+### Phase 3I achievements and checklist
+
+- [x] Package the Vue frontend and FastAPI backend in one Linux AMD64 image. Keep all three AI Studios separate.
+- [x] Migrate the Windows data, verify recovery and keep the Windows Reader stopped to avoid competing schedulers.
+- [x] Enable repository-scoped Gitea CI, versioned publication, signed automatic updates and tested rollback.
+- [x] Restrict both proxy paths, switch the public origin and verify TLS and browser sign-in forms over IPv4 and IPv6.
+- [x] Verify dev authentication, profile access, translated text, bilingual playback and sign-out. Confirm unchanged read and star states on the tested page.
+
+See [production operations](deploy/README.md), [live results and remaining checks](deploy/VERIFICATION.md) and the [roadmap](docs/ROADMAP.md). Phase 4A awaits separate approval.
+
 ## Phase 3I.12D.3–4 · Offline runner kit
 
 The [ubuntu-dev runner kit](deploy/runner/README.md) includes installation, policy, verification and retirement helpers. [Offline results](deploy/runner/VERIFICATION.md) cover simulated host provisioning and the synthetic Reader Docker drill.
@@ -12,17 +26,17 @@ Phase 3I.12D.8A activated the [repository-only runner](deploy/runner/ubuntu-dev/
 
 ## Phase 3I.12D.10 · Registry publication
 
-Successful main builds publish a version and full commit tag under `git.lawipac.com/lawipac/news-intelligence-reader`. The publisher verifies a digest pull before reporting success. See [retention and rollback](deploy/ci/PUBLICATION.md). Production deployment remains disabled.
+Successful main builds publish a version and full commit tag under `git.lawipac.com/lawipac/news-intelligence-reader`. The publisher verifies a digest pull before reporting success. See [retention and rollback](deploy/ci/PUBLICATION.md).
 
 ## Phase 3I.12D.11A–M · Private deployment
 
-The [deployment agent and acceptance checklist](deploy/agent/README.md) cover signed release handoff, automatic update policy, listening-aware deferral, monitoring and rollback. The News VPS runs the migrated Reader on loopback behind the restricted review listener. A one-time automatic update and controlled rollback passed. The Windows Reader remains stopped. Eligible successful Gitea main builds update the private review site automatically. Public cutover is pending.
+The [deployment agent and acceptance checklist](deploy/agent/README.md) cover signed release handoff, automatic update policy, listening-aware deferral, monitoring and rollback. The News VPS runs the migrated Reader on loopback behind two restricted listeners. A one-time automatic update and controlled rollback passed. The Windows Reader remains stopped. Eligible successful Gitea main builds now update production automatically. GitHub mirrors the source.
 
 ## Phase 3I.12A · Linux AMD64 deployment review
 
-Package 1.0.1 adds the network-specific installation guide and separate review, private overlay and SSH-only Compose configurations. Deployment and public cutover remain pending.
+Package 1.0.1 adds the network-specific installation guide and separate review, private overlay and SSH-only Compose configurations.
 
-The [deployment directory](deploy/README.md) contains the Reader image build, Compose project, [installation steps](deploy/INSTALL.md), private Traefik examples, [migration](deploy/MIGRATION.md), backup and rollback tools. The v3H.26 accounts build runs in one container. Miniflux, PostgreSQL and all Studio processes remain separate. See the [verification record](deploy/VERIFICATION.md) for coverage and pending deployment gates. Generated release files are local and excluded from Git.
+The [deployment directory](deploy/README.md) contains the Reader image build, Compose project, [installation steps](deploy/INSTALL.md), private Traefik examples, [migration](deploy/MIGRATION.md), backup and rollback tools. The v3H.26 accounts build runs in one container. Miniflux, PostgreSQL and all Studio processes remain separate. See the [verification record](deploy/VERIFICATION.md) for coverage and operational follow-up. Generated release files are local and excluded from Git.
 
 ## Phase 3H completed · Reader v3H.26 and Mandarin Voice Studio v3H.21
 

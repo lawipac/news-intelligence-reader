@@ -80,14 +80,17 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3I.12D.8–8A | Runner activation and isolation | Synthetic run 1 passed in 25 seconds. Temporary branch removed. |
 | 3I.12D.9 | [Reader CI](../deploy/ci/README.md) | Gitea verification run 7 passed in 40 seconds. Offline tests and local image build with non-root smoke check. |
 | 3I.12D.10 | [Versioned Gitea publication](../deploy/ci/PUBLICATION.md) | Verified baseline 733cd66, digest checks and retention review. No deployment. |
-| 3I.12D.11A–F | [Offline deployment agent](../deploy/agent/README.md) | Signed handoff, draining, status, incremental backups and rollback simulated. Owner review pending. |
+| 3I.12D.11A–F | [Offline deployment agent](../deploy/agent/README.md) | Signed handoff, draining, status, incremental backups and rollback simulated. Owner review passed. |
 | 3I.12D.11G | Isolated ubuntu-dev rehearsal | Passed five-minute observation, failed candidate rollback, quarantine and snapshot verification with synthetic data. |
 | 3I.12D.11H–I | VPS assessment and preparation | Backup restore tested, protected directories staged and Miniflux attached to the Reader bridge without restarting. |
 | 3I.12D.11J | Agent installation and trust setup | Installed inactive. Package manifest and signing key verified. No Reader container. |
 | 3I.12D.11K | Initial private deployment | Signed run 10, verified Windows snapshot, restored data and checked private SSH access. Baseline paused. |
 | 3I.12D.11L | Private update and rollback | One-time scheduled poll installed run 11. Controlled rollback restored run 10. Both five-minute observations passed. |
-| 3I.12D.11M | Permanent activation | Signer, receiver and deployment timers enabled for private review only. |
-| 3I.12E–3I.14 | CI publication, VPS deployment, cutover and sign-off | Pending. No automatic deployment. |
+| 3I.12D.11M | Permanent activation | Signer, receiver and deployment timers activated during review and retained for production. |
+| 3I.13A–C | Private administration and dual-stack www | Verified private access, tested isolated forwarding and migrated www with rollback protection. |
+| 3I.13D | [Recovery and ingress](../deploy/VERIFICATION.md) | Verified backups, isolated restores, restricted Netmaker listener, public DNS and both eg-au paths. |
+| 3I.13E | Public cutover | Complete. Verified Reader access, dev profile, translation, bilingual playback and private Miniflux boundaries. |
+| 3I.14 | Phase 3I completion | Owner sign-off recorded. [Operations](../deploy/README.md) and [rollback](../deploy/ROLLBACK.md) documented. |
 | 4: intelligence | Personal archive, deduplication, topic grouping, research and historical reasoning | On hold. The owner confirmed no existing AI Worker. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |
 | 6: personal radio | PWA, background listening, offline audio, personalised daily broadcast | Confirm privacy, storage and platform limits; opt-in scheduling/cost; no public feed without explicit approval. |
