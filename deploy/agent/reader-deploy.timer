@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for verified Reader updates every five minutes
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

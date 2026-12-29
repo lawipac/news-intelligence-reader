@@ -210,8 +210,12 @@ class Scheduling:
                 )
 
     async def tick(self):
+        from .maintenance import draining
+
         while True:
             await asyncio.sleep(2)
+            if draining():
+                continue
             try:
                 await self.cycle(time.time())
             except (

@@ -1,0 +1,6 @@
+services:
+  reader:
+    environment:
+      READER_OPERATIONS_DIR: /run/reader-operations
+    volumes:
+      - ./deployment/view:/run/reader-operations:ro

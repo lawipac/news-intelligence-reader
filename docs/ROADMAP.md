@@ -80,7 +80,11 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3I.12D.8–8A | Runner activation and isolation | Synthetic run 1 passed in 25 seconds. Temporary branch removed. |
 | 3I.12D.9 | [Reader CI](../deploy/ci/README.md) | Gitea verification run 7 passed in 40 seconds. Offline tests and local image build with non-root smoke check. |
 | 3I.12D.10 | [Versioned Gitea publication](../deploy/ci/PUBLICATION.md) | Verified baseline 733cd66, digest checks and retention review. No deployment. |
-| 3I.12D.11 | Further pipeline work | Pending separate approval. |
+| 3I.12D.11A–F | [Offline deployment agent](../deploy/agent/README.md) | Signed handoff, draining, status, incremental backups and rollback simulated. Owner review pending. |
+| 3I.12D.11G | Isolated ubuntu-dev rehearsal | Passed five-minute observation, failed candidate rollback, quarantine and snapshot verification with synthetic data. |
+| 3I.12D.11H–I | VPS assessment and preparation | Backup restore tested, protected directories staged and Miniflux attached to the Reader bridge without restarting. |
+| 3I.12D.11J | Agent installation and trust setup | Installed inactive. Package manifest and signing key verified. No Reader container. |
+| 3I.12D.11K–M | Initial deployment through activation | Pending separate approvals. |
 | 3I.12E–3I.14 | CI publication, VPS deployment, cutover and sign-off | Pending. No automatic deployment. |
 | 4: intelligence | Personal archive, deduplication, topic grouping, research and historical reasoning | On hold. The owner confirmed no existing AI Worker. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |

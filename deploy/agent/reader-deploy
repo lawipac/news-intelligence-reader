@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Administrator-owned entry point. No deployment path or shell input from the feed."""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from agent import Agent
+from release import read
+from runtime import Compose
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "action",
+        choices=["status", "history", "check", "dry-run", "bootstrap", "pause", "resume", "verify", "poll", "update", "rollback"],
+    )
+    action = parser.parse_args().action
+    root = Path("/opt/news-reader")
+    if os.geteuid() != 0:
+        raise SystemExit("Administrator access required")
+    os.umask(0o077)
+    key = Ed25519PublicKey.from_public_bytes(
+        Path("/etc/reader-deploy/public.ed25519").read_bytes()
+    )
+    agent = Agent(root / "deployment", key, Compose(root))
+    inbox = Path("/var/lib/reader-releases/stable.json")
+    if action == "bootstrap":
+        from agent import exclusive
+
+        with exclusive(root / ".maintenance.lock"):
+            agent.initialize(read(inbox))
+        return
+    if action == "poll":
+        state = agent.run("status")
+        if state["phase"] != "idle" or state["paused"]:
+            return agent.run(action)
+    return agent.run(
+        action,
+        read(inbox) if action in ("check", "dry-run", "poll", "update") else None,
+    )
+
+
+if __name__ == "__main__":
+    outcome = main()
+    print(json.dumps(outcome, indent=2))
+    if isinstance(outcome, str) and outcome in (
+        "blocked",
+        "failed",
+        "overdue",
+        "unavailable",
+    ):
+        sys.exit(1)

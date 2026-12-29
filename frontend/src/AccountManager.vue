@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref, computed } from "vue";
-import { deployed, accountApi, profile, navigate, resetTabs } from "./account";
+import {
+  deployed,
+  accountApi,
+  profile,
+  navigate,
+  resetTabs,
+  managementVersion,
+} from "./account";
 import "./management.css";
 type User = {
   id: number;
@@ -17,7 +24,15 @@ type Log = {
   target: number;
   outcome: string;
 };
+type UpdateEvent = { state: string; at?: number; revision?: string };
 type ServiceReport = {
+  deployment?: UpdateEvent & {
+    dependencies?: Record<string, boolean>;
+    automatic?: boolean;
+    rollback?: boolean;
+    update?: boolean;
+    history: UpdateEvent[];
+  };
   providers: { name: string; state: string }[];
   revision: string;
 };
@@ -148,7 +163,72 @@ onMounted(() => run());
       <div role="status" style="overflow-wrap: anywhere">
         {{ serviceError }}
         <template v-if="report">
-          <p>Build {{ report.revision }}</p>
+          <section
+            v-if="report.deployment"
+            class="deployment"
+            aria-label="Deployment status"
+          >
+            <div class="line">
+              <h2>Deployment</h2>
+              <strong
+                :class="{ warn: report.deployment.state !== 'healthy' }"
+                >{{ report.deployment.state }}</strong
+              >
+            </div>
+            <p>
+              Reader {{ managementVersion }} ·
+              <code :title="report.revision">{{
+                report.revision.slice(0, 12)
+              }}</code>
+            </p>
+            <template v-if="report.deployment.at">
+              <p
+                v-if="['deferred', 'overdue'].includes(report.deployment.state)"
+              >
+                Waiting for playback or background work to finish.
+              </p>
+              <p>
+                Last check
+                {{ new Date(report.deployment.at * 1000).toLocaleString() }}
+              </p>
+              <p>
+                Automatic updates
+                {{ report.deployment.automatic ? "on" : "off" }} ·
+                {{
+                  report.deployment.update
+                    ? "Update pending"
+                    : "No pending update"
+                }}
+                · Rollback
+                {{ report.deployment.rollback ? "available" : "unavailable" }}
+              </p>
+              <div class="dependency-grid">
+                <div
+                  v-for="(available, name) in report.deployment.dependencies"
+                  :key="name"
+                >
+                  <small>{{ name }}</small><br />
+                  <strong :class="{ warn: !available }">{{
+                    available ? "Reachable" : "Unavailable"
+                  }}</strong>
+                </div>
+              </div>
+              <details v-if="report.deployment.history.length">
+                <summary>Deployment history</summary>
+                <ol>
+                  <li
+                    v-for="(item, index) in report.deployment.history"
+                    :key="index"
+                  >
+                    {{ new Date((item.at ?? 0) * 1000).toLocaleString() }} ·
+                    {{ item.state }} · {{ item.revision?.slice(0, 12) }}
+                  </li>
+                </ol>
+              </details>
+            </template>
+          </section>
+          <p v-else>Build {{ report.revision }}</p>
+          <h2>Current Studio checks</h2>
           <p v-for="provider in report.providers" :key="provider.name">
             {{ provider.name }} · {{ provider.state }}
           </p>

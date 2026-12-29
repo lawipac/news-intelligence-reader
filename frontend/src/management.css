@@ -81,6 +81,28 @@ dialog.manage {
 .manage .warn {
   color: #ffbb92;
 }
+.manage .deployment {
+  background: #1b232e;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 12px 0 20px;
+  padding: 0 18px 18px;
+  font-size: 15px;
+}
+.deployment strong {
+  color: #87dfce;
+  text-transform: capitalize;
+}
+.deployment summary {
+  color: #94c7ff;
+  cursor: pointer;
+}
+.dependency-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  margin: 16px 0;
+}
 .manage p {
   margin: 10px 0;
 }

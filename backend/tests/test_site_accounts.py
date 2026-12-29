@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import json
 
 import httpx
 import pytest
@@ -16,6 +17,10 @@ from app.site_accounts import SiteAccounts
 @pytest.mark.parametrize("container", [False, True])
 async def test_site_accounts(tmp_path, monkeypatch, container):
     if container:
+        control = tmp_path / "operations"
+        control.mkdir()
+        monkeypatch.setenv("READER_OPERATIONS_DIR", str(control))
+        monkeypatch.setenv("READER_SECRET_DIR", str(tmp_path / "keys"))
         monkeypatch.setenv("READER_PROFILE", "container")
         monkeypatch.setenv("MINIFLUX_URL", "http://miniflux:8080")
         monkeypatch.setenv("READER_PUBLIC_URL", "https://reader.invalid")
@@ -131,6 +136,46 @@ async def test_site_accounts(tmp_path, monkeypatch, container):
         services = await a.get("/api/services")
         assert len(services.json()["providers"]) == 3
         assert "synthetic-key" not in services.text
+        if container:
+            assert services.json()["deployment"]["state"] == "unavailable"
+            (control / "status.json").write_text(
+                json.dumps(
+                    {
+                        "state": "deferred",
+                        "at": 1800000000,
+                        "revision": "a" * 40,
+                        "history": [],
+                        "automatic": True,
+                        "rollback": True,
+                        "update": True,
+                        "dependencies": {
+                            "English": True,
+                            "Miniflux": False,
+                            "private": "secret-canary",
+                        },
+                        "extra": "secret-canary",
+                    }
+                )
+            )
+            info = await a.get("/api/services")
+            assert info.json()["deployment"]["dependencies"] == {
+                "English": True,
+                "Miniflux": False,
+            }
+            assert "secret-canary" not in info.text
+            assert (await a.post("/api/listening/lease/start")).is_success
+            assert not (await a.get("/api/deployment/idle")).json()["idle"]
+            assert (await a.post("/api/listening/lease/release")).is_success
+            assert not (await a.get("/api/deployment/idle")).json()["idle"]
+            (control / "drain").touch()
+            assert (await a.post("/api/listening/lease/start")).status_code == 503
+            assert (await a.get("/api/ready")).is_success
+            (control / "drain").unlink()
+            key = tmp_path / "keys/secrets/master.v1"
+            saved = key.read_bytes()
+            key.unlink()
+            assert (await a.get("/api/ready")).status_code == 503
+            key.write_bytes(saved)
         directory = await a.get("/api/manage/users")
         assert len(directory.json()) == 3 and "private" not in directory.text
         assert all(u["enabled"] for u in directory.json())

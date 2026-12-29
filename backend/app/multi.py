@@ -21,6 +21,7 @@ from . import (
     audio,
     entry_service,
     listening,
+    maintenance,
     mandarin,
     studio_status,
     translation,
@@ -211,6 +212,24 @@ def create(
     app.state.registry = registry
     app.state.fixture = fixture
     app.state.spaces = spaces
+    active = 0
+
+    @app.middleware("http")
+    async def barrier(req, call_next):
+        nonlocal active
+        if req.url.path in ("/api/health", "/api/ready", "/api/deployment/idle"):
+            return await call_next(req)
+        if public and maintenance.draining():
+            return JSONResponse(
+                {"detail": "Reader update in progress"},
+                503,
+                headers={"Retry-After": "15"},
+            )
+        active += 1
+        try:
+            return await call_next(req)
+        finally:
+            active -= 1
 
     async def lookup(raw, fresh=False):
         if not live:
@@ -316,11 +335,22 @@ def create(
             "version": "3H.26" if site else "3H.22" if management else "3G.17",
         }
 
+    @app.get("/api/deployment/idle")
+    async def idle(request: Request):
+        if (
+            not public
+            or not maintenance.directory()
+            or not request.client
+            or request.client.host != "127.0.0.1"
+        ):
+            raise HTTPException(404)
+        return {"idle": not active and not maintenance.busy(spaces, lane, clock())}
+
     @app.get("/api/ready")
     async def ready():
         if not (dist / "index.html").is_file():
             raise HTTPException(503, "Assets unavailable")
-        db.execute("SELECT uid FROM accounts LIMIT 1").fetchone()
+        maintenance.storage(root, db)
         return {"ready": True}
 
     def profile(s):
@@ -427,6 +457,7 @@ def create(
         )
         return {
             "providers": states,
+            "deployment": maintenance.status(),
             "revision": os.getenv("READER_REVISION", "development"),
         }
 
@@ -473,6 +504,8 @@ def create(
             return {"active": False}
         w.holder = device
         w.until = clock() + (0 if action == "release" else 20)
+        if action == "release":
+            w.grace = clock() + 60
         return {"active": action != "release"}
 
     @api.put("/preferences")

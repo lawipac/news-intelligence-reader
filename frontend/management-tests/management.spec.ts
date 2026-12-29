@@ -23,7 +23,9 @@ test("feed tree, scope, persistence and discovery", async ({ page: p }) => {
   const f = p.locator(".leaf").first();
   const name = await f.getAttribute("title");
   await f.click();
-  await expect(p.locator("h1").first()).toHaveText(name!);
+  await expect(
+    p.getByRole("heading", { level: 1, name: name!, exact: true }),
+  ).toBeVisible();
   await expect(p.getByRole("article").first()).toBeVisible();
   await p.reload();
   await expect(f).toBeVisible();
