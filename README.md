@@ -1,5 +1,21 @@
 # News Intelligence Reader
 
+## Phase 3I.12D.3–4 · Offline runner kit
+
+The [ubuntu-dev runner kit](deploy/runner/README.md) includes installation, policy, verification and retirement helpers. [Offline results](deploy/runner/VERIFICATION.md) cover simulated host provisioning and the synthetic Reader Docker drill.
+
+Phase 3I.12D.8A activated the [repository-only runner](deploy/runner/ubuntu-dev/README.md). The synthetic isolation workflow passed.
+
+## Phase 3I.12D.9 · Reader CI
+
+[Gitea Actions](.gitea/workflows/reader.yml) checks pushes to main on ubuntu-dev. The [offline build dispatcher](deploy/ci/README.md) runs automated tests and builds a local Linux AMD64 image tagged by commit after a non-root smoke check. Publication and deployment remain disabled.
+
+## Phase 3I.12A · Linux AMD64 deployment review
+
+Package 1.0.1 adds the network-specific installation guide and separate review, private overlay and SSH-only Compose configurations. Deployment and public cutover remain pending.
+
+The [deployment directory](deploy/README.md) contains the Reader image build, Compose project, [installation steps](deploy/INSTALL.md), private Traefik examples, [migration](deploy/MIGRATION.md), backup and rollback tools. The v3H.26 accounts build runs in one container. Miniflux, PostgreSQL and all Studio processes remain separate. See the [verification record](deploy/VERIFICATION.md) for coverage and pending deployment gates. Generated release files are local and excluded from Git.
+
 ## Phase 3H completed · Reader v3H.26 and Mandarin Voice Studio v3H.21
 
 ### v3H.26 achievements and checklist
@@ -408,4 +424,4 @@ A private, self-hosted alternative client for Miniflux, optimized for reading te
 ## Proposed defaults (not approved)
 Vue 3 + TypeScript, Tailwind CSS, FastAPI, SQLite for optional local metadata/cache, filesystem for audio cache, Docker Compose, same-origin deployment behind existing Caddy or Traefik, Azure Neural TTS and Azure Translator in later phases. A separate hostname such as `reader.lawipac.com` and deployment directory `/opt/news-reader` are suggestions, not established resources. No DNS or certificate work is required for Phase 1 local development.
 
-This package does not contain a Dockerfile or runnable application intentionally.
+The original handover has since been extended with the Reader and [deployment kit](deploy/README.md).

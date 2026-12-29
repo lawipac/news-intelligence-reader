@@ -51,3 +51,13 @@ Thumbs.db
 .tools/
 test-results/
 playwright-report/
+
+!deploy/build/
+!deploy/build/**
+deploy/build/__pycache__/
+deploy/releases/
+deploy/data/
+deploy/secrets/
+deploy/backups/
+deploy/.env
+deploy/*.tar*

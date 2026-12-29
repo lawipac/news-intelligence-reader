@@ -68,6 +68,19 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3H.25 | [Numbered search categories and live verification](RELEASES_3H23_25.md#v3h25) | Complete. Verified history, paging and counts. All 129 dev article states matched. [Studio fixes](RELEASES_3H23_25.md#studio-fixes) verified separately. The [Magnificent 7 follow-up](TRANSLATION_REVIEW.md#magnificent-7) is complete. |
 | 3H.26 | [Meaningless articles and translation reliability](RELEASES_3H26_27.md) | Complete. Activated for all accounts. Verified two stubs and preserved unrelated Reader data. |
 | 3H.27 | [Permanent removal and manual maintenance](RELEASES_3H26_27.md#manual-maintenance) | Blocked by Miniflux 2.3.5 REST. Compatibility review complete. No upstream delete control released. |
+| 3I.1–3I.11 | [Container packaging and private networking](../deploy/README.md) | Linux AMD64 review kit for v3H.26. [Verification and limitations](../deploy/VERIFICATION.md). |
+| 3I.12A | Network-specific deployment kit and installation guide | Complete offline. Three Miniflux binding configurations passed synthetic Compose checks. |
+| 3I.12B–C | Studio bridge and controlled connectivity | Windows bridge and task configured. VPS reached all three endpoints. Authenticated inference and reboot test pending. |
+| 3I.12D.1–2 | Read-only runner assessment | Selected ubuntu-dev for a dedicated account and rootless Docker. |
+| 3I.12D.3–4 | [Runner kit and offline verification](../deploy/runner/VERIFICATION.md) | Prepared for owner review. No live provisioning or registration. |
+| 3I.12D.5 | Rootless Docker on ubuntu-dev | Engine and resource controls verified with synthetic workloads. IP access blocked. |
+| 3I.12D.6 | [Runner staged on ubuntu-dev](../deploy/runner/ubuntu-dev/README.md) | 5.4.1 installed. Restricted HTTPS, guarded boot and disk checks verified. Unregistered. |
+| 3I.12D.6A | Runner upgrade | 6.2.1 verified locally with Gitea 29.0.0 reachable. Registration pending. |
+| 3I.12D.7 | Repository registration | Verified runner 1 on repository 26 only. Service inactive, zero tasks. |
+| 3I.12D.8–8A | Runner activation and isolation | Synthetic run 1 passed in 25 seconds. Temporary branch removed. |
+| 3I.12D.9 | [Reader CI](../deploy/ci/README.md) | Gitea verification run 7 passed in 40 seconds. Offline tests and local image build with non-root smoke check. |
+| 3I.12D.10–11 | Further pipeline work | Publication and deployment pending separate approvals. |
+| 3I.12E–3I.14 | CI publication, VPS deployment, cutover and sign-off | Pending. No automatic deployment. |
 | 4: intelligence | Personal archive, deduplication, topic grouping, research and historical reasoning | On hold. The owner confirmed no existing AI Worker. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |
 | 6: personal radio | PWA, background listening, offline audio, personalised daily broadcast | Confirm privacy, storage and platform limits; opt-in scheduling/cost; no public feed without explicit approval. |

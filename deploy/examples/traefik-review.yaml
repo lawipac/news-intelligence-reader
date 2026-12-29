@@ -1,0 +1,19 @@
+# Optional separate review file for www. Require a verified client source address.
+http:
+  routers:
+    reader-review:
+      rule: "Host(`reader-review.lawipac.com`)"
+      entryPoints: [websecure]
+      middlewares: [reader-review-only]
+      service: reader-review
+      tls: {}
+  middlewares:
+    reader-review-only:
+      ipAllowList:
+        sourceRange: ["192.168.1.78/32"]
+  services:
+    reader-review:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://192.168.1.56:8080"

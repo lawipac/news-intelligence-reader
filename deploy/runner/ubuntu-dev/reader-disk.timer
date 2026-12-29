@@ -1,0 +1,11 @@
+[Unit]
+Description=Monitor the Reader build disk
+ConditionUser=gitea-runner
+
+[Timer]
+OnStartupSec=2min
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

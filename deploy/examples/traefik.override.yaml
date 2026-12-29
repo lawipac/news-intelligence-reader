@@ -1,0 +1,15 @@
+# Optional co-hosted Docker provider. Review actual network, router and TLS settings first.
+services:
+  reader:
+    networks: [reader, edge]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${TRAEFIK_NETWORK:?Existing proxy network}"
+      traefik.http.routers.news-reader.rule: "Host(`news.lawipac.com`)"
+      traefik.http.routers.news-reader.entrypoints: websecure
+      traefik.http.routers.news-reader.tls: "true"
+      traefik.http.services.news-reader.loadbalancer.server.port: "8080"
+networks:
+  edge:
+    external: true
+    name: "${TRAEFIK_NETWORK:?Existing proxy network}"

@@ -34,7 +34,13 @@ class Endpoint:
         try:
             url = urlsplit(self.origin)
             valid = (
-                url.scheme == "https"
+                (
+                    url.scheme == "https"
+                    or (
+                        os.getenv("READER_PROFILE") == "container"
+                        and self.origin == "http://miniflux:8080"
+                    )
+                )
                 and url.hostname
                 and url.username is None
                 and url.port != 0

@@ -1,0 +1,45 @@
+name: news-reader
+services:
+  reader:
+    image: ${READER_IMAGE:?Select the release image}
+    platform: linux/amd64
+    pull_policy: never
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    init: true
+    security_opt: ["no-new-privileges=true"]
+    cap_drop: [ALL]
+    stop_grace_period: 60s
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777"]
+    mem_limit: ${READER_MEMORY:-2g}
+    cpus: ${READER_CPUS:-2}
+    pids_limit: 256
+    environment:
+      READER_PROFILE: container
+      READER_MULTI_ACCOUNTS: all
+      READER_DATA_DIR: /data
+      READER_SECRET_DIR: /keys
+      READER_PUBLIC_URL: ${READER_PUBLIC_URL:?Set HTTPS public origin}
+      MINIFLUX_INSTANCE_ID: ${MINIFLUX_INSTANCE_ID:?Set stable identity}
+      MINIFLUX_URL: ${MINIFLUX_URL:?Set internal endpoint}
+      READER_KOKORO_BASE_URL: ${READER_KOKORO_BASE_URL:?Set Kokoro endpoint}
+      READER_TRANSLATION_BASE_URL: ${READER_TRANSLATION_BASE_URL:?Set translation endpoint}
+      READER_MANDARIN_BASE_URL: ${READER_MANDARIN_BASE_URL:?Set Mandarin endpoint}
+    volumes:
+      - ./data:/data
+      - ./secrets:/keys
+    ports:
+      - "127.0.0.1:${READER_PORT:-8080}:8080"
+    networks: [reader]
+    labels:
+      traefik.enable: "false"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+networks:
+  reader:
+    external: true
+    name: ${READER_NETWORK:-reader-miniflux}

@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Lock
@@ -82,7 +83,9 @@ def samples():
     return cats, rows
 
 
-categories, initial = samples()
+categories, initial = (
+    ([], []) if os.getenv("READER_PROFILE") == "container" else samples()
+)
 state = {}
 mutex = Lock()
 

@@ -1,0 +1,9 @@
+table inet reader_ci_1003 {
+  chain output {
+    type filter hook output priority -5; policy accept;
+    meta skuid 1003 ip daddr 127.0.0.53 udp dport 53 counter accept
+    meta skuid 1003 ip daddr 127.0.0.53 tcp dport 53 counter accept
+    meta skuid 1003 ip6 daddr 2403:5807:57ed:1:e:a:0:ea tcp dport 443 counter accept
+    meta skuid 1003 counter reject
+  }
+}

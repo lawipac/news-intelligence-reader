@@ -142,6 +142,16 @@ test("late audio does not restart after stop", async ({ page }) => {
 });
 test("two articles finish without looping", async ({ page }) => {
   await setup(page);
+  // A two-item batch can now refill. Exercise a genuinely exhausted snapshot.
+  await page.route("**/api/listening/snapshot?*", async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    expect(snapshot.rows).toHaveLength(2);
+    await route.fulfill({
+      response,
+      json: { ...snapshot, total: 2, partial: false },
+    });
+  });
   await button(page, "Audio settings").click();
   await page.getByLabel("Queue limit").fill("2");
   await page.getByLabel("Between articles").fill("100");

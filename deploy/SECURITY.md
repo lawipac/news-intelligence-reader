@@ -1,0 +1,9 @@
+# Security and operations
+
+- Treat the Reader as a privileged client. Restrict Docker and host access, avoid host networking and never mount the Docker socket into the application. Use one non-root worker, dropped capabilities, a read-only image and dedicated writable data and key mounts.
+- Traefik must preserve the original Host and require HTTPS. The Reader requires exact Origin and X-Reader on writes. Session cookies use the __Host- prefix, Secure, HttpOnly and SameSite Strict. It ignores untrusted forwarding headers. Per-IP throttling may group all requests behind a proxy. Apply additional per-client rate limits at Traefik and monitor 429s.
+- The trusted Miniflux service receives login credentials. Review the URL before use. Plain HTTP is allowed only for the designated internal service and private Studio addresses on their assigned ports. Protect bridge membership and use TLS across hosts where possible. Serve Studio endpoints only to the Reader and authorized local users. Never expose model servers publicly.
+- Keep feed discovery and URL restrictions enabled, including private address blocking in Miniflux. Verify DNS resolution and redirects are protected at the actual fetcher. Keep the database off shared networks. Do not mount existing Miniflux volumes.
+- Protect .env, the migration bundle and all backups. Local cold backups contain both account data and keys. Encrypt backups before moving off-host. Only restore trusted archives. Checksums detect damage but do not prove provenance.
+- No automatic public router, updater or registry publication. Review image dependencies, run a current vulnerability scan and check deployment-specific access controls before any approved public launch. Restore testing and a backup retention policy are operator responsibilities.
+- Verify a private admin path before hiding Miniflux. Check other clients and avoid a direct route to /v1 under the Reader origin.

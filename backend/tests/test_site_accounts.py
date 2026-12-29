@@ -13,7 +13,16 @@ from app.site_accounts import SiteAccounts
 
 
 @pytest.mark.anyio
-async def test_site_accounts(tmp_path, monkeypatch):
+@pytest.mark.parametrize("container", [False, True])
+async def test_site_accounts(tmp_path, monkeypatch, container):
+    if container:
+        monkeypatch.setenv("READER_PROFILE", "container")
+        monkeypatch.setenv("MINIFLUX_URL", "http://miniflux:8080")
+        monkeypatch.setenv("READER_PUBLIC_URL", "https://reader.invalid")
+        for name, port in (("KOKORO", 8880), ("TRANSLATION", 8881), ("MANDARIN", 8882)):
+            monkeypatch.setenv(f"READER_{name}_BASE_URL", f"http://192.168.1.78:{port}")
+        (tmp_path / "index.html").write_text("test")
+
     monkeypatch.setenv("READER_DATA_DIR", str(tmp_path))
     users = {
         i: {"id": i, "username": n, "is_admin": i == 42, "private": "omit"}
@@ -57,7 +66,7 @@ async def test_site_accounts(tmp_path, monkeypatch):
             return httpx.Response(200, json=[keys[uid]] if uid in keys else [])
         return preview_fixture(r, [dict(row, user_id=uid) for row in initial])
 
-    host = "http://127.0.0.1:8080"
+    host = "https://reader.invalid" if container else "http://127.0.0.1:8080"
     root = tmp_path / "multi"
 
     def build():
@@ -65,7 +74,9 @@ async def test_site_accounts(tmp_path, monkeypatch):
         r = SiteAccounts(root, tmp_path / "keys", t)
         r.test_transport = t
         r.media_transport = httpx.MockTransport(mock_voice)
-        return create(root, registry=r)
+        return create(
+            root, registry=r, public=host if container else None, assets=tmp_path
+        )
 
     def client():
         return httpx.AsyncClient(
@@ -78,6 +89,9 @@ async def test_site_accounts(tmp_path, monkeypatch):
         result = await c.post(
             "/api/auth/login", json={"username": name, "password": password}
         )
+        if result.is_success and container:
+            assert "__Host-reader=" in result.headers["set-cookie"]
+            assert "Secure" in result.headers["set-cookie"]
         if result.is_success:
             c.headers["x-reader-device"] = result.json()["device"]
         return result
@@ -89,6 +103,17 @@ async def test_site_accounts(tmp_path, monkeypatch):
         client() as b,
         client() as other,
     ):
+        if container:
+            assert (await a.get("/api/ready")).status_code == 200
+            assert (
+                await a.get("/api/health", headers={"host": "other.invalid"})
+            ).status_code == 403
+            assert (
+                await a.post(
+                    "/api/auth/login", headers={"origin": "http://reader.invalid"}
+                )
+            ).status_code == 403
+            assert (await a.get("/api/services")).status_code == 401
         assert (await a.get("/api/health")).json() == {
             "synthetic": False,
             "version": "3H.26",
@@ -102,6 +127,10 @@ async def test_site_accounts(tmp_path, monkeypatch):
         assert results[1].json()["workspace"] == workspace
         assert (await login(a, "owner")).json()["workspace"] != workspace
         assert (await b.get("/api/manage/users")).status_code == 403
+        assert (await b.get("/api/services")).status_code == 403
+        services = await a.get("/api/services")
+        assert len(services.json()["providers"]) == 3
+        assert "synthetic-key" not in services.text
         directory = await a.get("/api/manage/users")
         assert len(directory.json()) == 3 and "private" not in directory.text
         assert all(u["enabled"] for u in directory.json())

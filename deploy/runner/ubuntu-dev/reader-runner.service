@@ -1,0 +1,25 @@
+[Unit]
+Description=Gitea Actions runner for Reader only
+ConditionUser=gitea-runner
+ConditionPathExists=/var/lib/gitea-runner/.runner
+ConditionPathExists=/opt/gitea-runner/activation-approved
+Wants=reader-docker.service
+After=reader-docker.service
+StartLimitIntervalSec=300
+StartLimitBurst=6
+
+[Service]
+WorkingDirectory=/var/lib/gitea-runner
+Environment=PATH=/opt/gitea-runner/bin:/usr/bin:/bin
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStartPre=/opt/gitea-runner/bin/guard.sh
+ExecStart=/opt/gitea-runner/bin/act_runner daemon --config /opt/gitea-runner/config.yaml
+Restart=on-failure
+RestartSec=15
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStopSec=120
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,15 @@
+# AFTER cutover. Replace the review override in /opt/news-intel.
+# Requires Compose 2.24.4+ and independently verified Tailscale access policy.
+services:
+  miniflux:
+    ports: !override
+      - "127.0.0.1:8086:8080"
+      - "100.127.254.35:8086:8080"
+    networks:
+      default: {}
+      reader:
+        aliases: [miniflux]
+networks:
+  reader:
+    external: true
+    name: reader-miniflux

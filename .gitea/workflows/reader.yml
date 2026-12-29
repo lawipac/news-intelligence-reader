@@ -1,0 +1,37 @@
+name: Reader CI
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  reader:
+    runs-on: reader-linux-amd64
+    timeout-minutes: 25
+    steps:
+      - name: Test and build offline
+        shell: bash
+        env:
+          REV: ${{ github.sha }}
+          REF_NAME: ${{ github.ref }}
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          umask 077
+          test -n "$JOB_TOKEN"
+          test ! -e /var/run/docker.sock
+          test "$(ls /sys/class/net)" = lo
+          trap 'rm -f /dev/shm/reader-request /dev/shm/reader-input' EXIT
+          printf '%s\n' "$REF_NAME" "$REV" "$JOB_TOKEN" > /dev/shm/reader-input
+          unset JOB_TOKEN
+          mv /dev/shm/reader-input /dev/shm/reader-request
+          for attempt in {1..1400}; do
+            if test -f /dev/shm/reader-result; then
+              cat /dev/shm/reader-result
+              grep -Fxq "PASS $REV" /dev/shm/reader-result
+              exit
+            fi
+            sleep 1
+          done
+          echo "Timed out waiting for the offline builder" >&2
+          exit 1

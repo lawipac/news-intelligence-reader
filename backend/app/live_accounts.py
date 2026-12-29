@@ -12,6 +12,7 @@ import httpx
 from anyio.from_thread import start_blocking_portal
 from fastapi import HTTPException
 
+from . import deployment
 from .account_timing import measure
 from .accounts import APP, Accounts, identity, vault
 from .config import Endpoint
@@ -54,7 +55,7 @@ class LiveAccounts(Accounts):
                 max_connections=8, max_keepalive_connections=4, keepalive_expiry=60
             ),
             event_hooks={"request": [DevelopmentReader._strip_cookies]},
-            base_url=ORIGIN + "/v1/",
+            base_url=deployment.upstream() + "/v1/",
             transport=transport,
             trust_env=False,
             follow_redirects=False,
@@ -199,7 +200,7 @@ class AccountReader(DevelopmentReader):
         self.registry = registry
         self.account_id = row["uid"]
         self.expected_name = row["username"]
-        super().__init__(Endpoint(ORIGIN, registry.secret(row)), transport)
+        super().__init__(Endpoint(deployment.upstream(), registry.secret(row)), transport)
 
         self.build_until = 0
         self.build_lock = asyncio.Lock()

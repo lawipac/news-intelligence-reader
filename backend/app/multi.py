@@ -1,6 +1,8 @@
 """Account-bound routes for the isolated preview and explicitly configured live application."""
 
+import asyncio
 import json
+import os
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -15,7 +17,15 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool, TypeAdapter, ValidationError
 
-from . import audio, entry_service, listening, mandarin, translation, voice_review
+from . import (
+    audio,
+    entry_service,
+    listening,
+    mandarin,
+    studio_status,
+    translation,
+    voice_review,
+)
 from .account_timing import measure, metrics
 from .accounts import Accounts, Login, digest
 from .live_miniflux import IdentityError
@@ -107,6 +117,8 @@ def create(
     management=False,
     scale=False,
     playback_review=False,
+    public=None,
+    assets=None,
 ):
     live = registry is not None
     if playback_review and (live or not management):
@@ -159,6 +171,12 @@ def create(
         marker.touch()
         fixture = Fixture(root)
         registry = Accounts(root, fixture.transport, allow, clock)
+    if public:
+        if not site or not assets:
+            raise RuntimeError("Production requires site accounts and compiled assets")
+        host = public.removeprefix("https://")
+        cookie = "__Host-reader"
+        dist = assets
     db = registry.db
     lane = Lane()
     spaces = {}
@@ -237,7 +255,7 @@ def create(
             req.headers.get("host") != host
             or req.method != "GET"
             and (
-                req.headers.get("origin") != "http://" + host
+                req.headers.get("origin") != (public or "http://" + host)
                 or req.headers.get("x-reader") != "1"
             )
         ):
@@ -298,6 +316,13 @@ def create(
             "version": "3H.26" if site else "3H.22" if management else "3G.17",
         }
 
+    @app.get("/api/ready")
+    async def ready():
+        if not (dist / "index.html").is_file():
+            raise HTTPException(503, "Assets unavailable")
+        db.execute("SELECT uid FROM accounts LIMIT 1").fetchone()
+        return {"ready": True}
+
     def profile(s):
         return dict(
             authenticated=True,
@@ -347,6 +372,7 @@ def create(
             cookie,
             raw,
             httponly=True,
+            secure=bool(public),
             samesite="strict",
             max_age=ttl if data.remember else None,
         )
@@ -354,7 +380,7 @@ def create(
 
     async def require(request: Request):
         path = request.url.path
-        verify_now = (
+        verify_now = path == "/api/services" or (
             path == "/api/connection" and request.query_params.get("refresh") == "true"
         )
         s = await lookup(request.cookies.get(cookie, ""), fresh=verify_now)
@@ -388,6 +414,22 @@ def create(
 
     api = APIRouter(prefix="/api", dependencies=[Depends(require)])
 
+    @api.get("/services")
+    async def services(request: Request):
+        if not request.state.user["admin"]:
+            raise HTTPException(403)
+        w = context.get()
+        states = await asyncio.gather(
+            *(
+                studio_status.probe(name, w.audio, w.translation)
+                for name in ("English", "Translation", "Mandarin")
+            )
+        )
+        return {
+            "providers": states,
+            "revision": os.getenv("READER_REVISION", "development"),
+        }
+
     @api.get("/auth/session")
     async def session(request: Request):
         return profile(request.state.user)
@@ -402,7 +444,7 @@ def create(
         w = context.get()
         if all_devices or w.holder == s["device"]:
             w.until = 0
-        response.delete_cookie(cookie)
+        response.delete_cookie(cookie, secure=bool(public))
         return {}
 
     @api.get("/devices")

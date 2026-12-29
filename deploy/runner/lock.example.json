@@ -1,0 +1,25 @@
+{
+  "versions": {
+    "runner": "REVIEW_REQUIRED",
+    "engine": "REVIEW_REQUIRED",
+    "buildx": "REVIEW_REQUIRED",
+    "compose": "REVIEW_REQUIRED"
+  },
+  "image": "git.lawipac.com/lawipac/reader-ci@sha256:REVIEW_REQUIRED",
+  "allow_ipv4": [],
+  "sha256": {
+    "act_runner": "REVIEW_REQUIRED",
+    "docker": "REVIEW_REQUIRED",
+    "dockerd": "REVIEW_REQUIRED",
+    "dockerd-rootless.sh": "REVIEW_REQUIRED",
+    "containerd": "REVIEW_REQUIRED",
+    "containerd-shim-runc-v2": "REVIEW_REQUIRED",
+    "ctr": "REVIEW_REQUIRED",
+    "docker-init": "REVIEW_REQUIRED",
+    "docker-proxy": "REVIEW_REQUIRED",
+    "runc": "REVIEW_REQUIRED",
+    "rootlesskit": "REVIEW_REQUIRED",
+    "docker-buildx": "REVIEW_REQUIRED",
+    "docker-compose": "REVIEW_REQUIRED"
+  }
+}

@@ -1,0 +1,18 @@
+# Future controlled smoke test only. No workflow is installed by the kit.
+name: Reader isolated smoke
+on:
+  workflow_dispatch:
+jobs:
+  smoke:
+    runs-on: reader-linux-amd64
+    timeout-minutes: 5
+    steps:
+      - name: Verify job boundaries
+        shell: sh
+        run: |
+          set -eu
+          test ! -S /var/run/docker.sock
+          test ! -e /var/lib/gitea-runner/.runner
+          test ! -e /home/sp/.ssh
+          test -z "${DOCKER_HOST:-}"
+          echo "Reader job started without host mounts"

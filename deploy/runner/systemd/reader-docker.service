@@ -1,0 +1,20 @@
+[Unit]
+Description=Private rootless Docker for Reader builds
+ConditionUser=gitea-runner
+StartLimitIntervalSec=300
+StartLimitBurst=6
+
+[Service]
+Type=notify
+NotifyAccess=all
+Environment=PATH=/opt/gitea-runner/bin:/usr/sbin:/usr/bin:/bin
+Environment=DOCKERD_ROOTLESS_ROOTLESSKIT_NET=slirp4netns
+ExecStart=/opt/gitea-runner/bin/dockerd-rootless.sh --host=unix://%t/docker.sock --log-driver=local --log-opt=max-size=10m --log-opt=max-file=3
+Restart=on-failure
+RestartSec=15
+Delegate=yes
+TimeoutStartSec=120
+UMask=0077
+
+[Install]
+WantedBy=default.target

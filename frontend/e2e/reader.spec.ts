@@ -79,7 +79,7 @@ for (const width of [1366, 360])
         route.fulfill({ status: 502, json: { detail: "Unavailable" } }),
       { times: 1 },
     );
-    await page.getByLabel("Refresh").click();
+    await page.getByLabel("Refresh", { exact: true }).click();
     await page.getByText("Retry").click();
     await expect(articles).toHaveCount(2);
     await page.getByLabel("Sign out").click();
@@ -145,13 +145,13 @@ test("confirmed updates retain rows, synchronize detail and recover a lost respo
     { times: 1 },
   );
   await first.getByLabel("Unstar article (S)").click();
-  await expect(page.getByLabel("Refresh")).toBeDisabled();
+  await expect(page.getByLabel("Refresh", { exact: true })).toBeDisabled();
   release();
   await first.getByText("Check state").click();
   await expect(
     first.getByLabel("Star article (S)", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel("Refresh")).toBeEnabled();
+  await expect(page.getByLabel("Refresh", { exact: true })).toBeEnabled();
   await page.locator("nav").getByText("Business").click();
   await expect(page).toHaveTitle(/^\(6\) Business/);
   await first.getByLabel("Mark as read (M)").click();
@@ -160,7 +160,7 @@ test("confirmed updates retain rows, synchronize detail and recover a lost respo
     page.locator("nav button").filter({ hasText: "Business" }).locator("sup"),
   ).toHaveText(/5/);
   await expect(rows).toHaveCount(6);
-  await page.getByLabel("Refresh").click();
+  await page.getByLabel("Refresh", { exact: true }).click();
   await expect(rows).toHaveCount(5);
   await page.locator("nav").getByText("All articles").click();
   await first.getByLabel("Mark as unread (M)").click();

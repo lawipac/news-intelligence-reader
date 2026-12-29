@@ -1,0 +1,14 @@
+# Reference for www only. Edit the existing news-lawipac.yml at cutover.
+http:
+  routers:
+    news-lawipac:
+      rule: "Host(`news.lawipac.com`)"
+      entryPoints: [websecure]
+      service: news
+      tls: {}
+  services:
+    news:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://192.168.1.56:8080"

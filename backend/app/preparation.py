@@ -10,6 +10,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from . import deployment
 from .asset_work import ASSETS, SCHEMA, AssetWork, Mode
 from .audio_cache import signature
 from .meaning import REASON, skipped
@@ -351,7 +352,8 @@ class Preparation(AssetWork, Scheduling):
 
     async def process(self, batch, i, key):
         b = batch["id"]
-        for delay in (0, 5, 20):
+        delay = 0
+        while True:
             if delay:
                 await asyncio.sleep(max(delay, self.a.backoff - time.monotonic()))
             if not self.allowed(b, key):
@@ -376,6 +378,21 @@ class Preparation(AssetWork, Scheduling):
                 return
             if not job.get("retryable"):
                 break
+            if delay < 20:
+                delay = 5 if delay == 0 else 20
+                continue
+            if not batch["force"] and await deployment.wait_available(
+                "en",
+                self.a,
+                self.translations,
+                lambda: self.allowed(b, key),
+                lambda msg: self.mark(b, i, "waiting", msg),
+            ):
+                delay = 0
+                continue
+            if not self.allowed(b, key):
+                return
+            break
         self.mark(b, i, "cached" if job.get("hit") else job["state"], job.get("error"))
         if job.get("unavailable") and self.allowed(b, key):
             self.change(b, "paused", "Check storage and Kokoro, then retry")

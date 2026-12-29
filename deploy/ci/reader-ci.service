@@ -1,0 +1,23 @@
+[Unit]
+Description=Offline Reader CI dispatcher
+ConditionUser=gitea-runner
+ConditionPathExists=/opt/gitea-runner/activation-approved
+After=reader-docker.service
+Wants=reader-docker.service
+
+[Service]
+Environment=PATH=/opt/gitea-runner/bin:/usr/bin:/bin
+Environment=DOCKER_HOST=unix://%t/docker.sock
+RuntimeDirectory=reader-ci
+RuntimeDirectoryMode=0700
+Environment=TMPDIR=%t/reader-ci
+WorkingDirectory=/opt/gitea-runner/ci
+ExecStartPre=/opt/gitea-runner/bin/guard.sh
+ExecStart=/usr/bin/python3 -IB dispatcher.py main
+NoNewPrivileges=yes
+UMask=0077
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

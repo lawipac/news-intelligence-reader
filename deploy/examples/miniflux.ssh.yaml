@@ -1,0 +1,13 @@
+# AFTER cutover. Loopback only, for administration over an SSH tunnel.
+services:
+  miniflux:
+    ports: !override
+      - "127.0.0.1:8086:8080"
+    networks:
+      default: {}
+      reader:
+        aliases: [miniflux]
+networks:
+  reader:
+    external: true
+    name: reader-miniflux

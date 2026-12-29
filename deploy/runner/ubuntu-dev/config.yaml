@@ -1,0 +1,30 @@
+log:
+  level: info
+runner:
+  file: /var/lib/gitea-runner/.runner
+  capacity: 1
+  timeout: 1h
+  shutdown_timeout: 90s
+  insecure: false
+  default_image: "docker.gitea.com/runner-images@sha256:ad8c3a6b640493fd725c3f6b86818be8c9770939a2592011702cd0bc00cac61a"
+  labels:
+    - "reader-linux-amd64:docker://docker.gitea.com/runner-images@sha256:ad8c3a6b640493fd725c3f6b86818be8c9770939a2592011702cd0bc00cac61a"
+cache:
+  enabled: false
+container:
+  privileged: false
+  network: none
+  options: "--security-opt=no-new-privileges --cap-drop=ALL --pids-limit=512"
+  valid_volumes: []
+  docker_host: "-"
+  workdir_parent: workspace
+host:
+  workdir_parent: /var/lib/gitea-runner/workspace
+health_check:
+  enabled: true
+  min_free_disk_space_mb: 30720
+  script: /opt/gitea-runner/bin/guard.sh
+  interval: 30s
+  timeout: 10s
+metrics:
+  enabled: false

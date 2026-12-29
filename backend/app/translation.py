@@ -14,6 +14,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field, PositiveInt
 
+from . import deployment
 from .dispatch import Dispatcher
 from .meaning import REASON, meaningless
 
@@ -82,7 +83,7 @@ class Translations:
         """)
         self.worker = worker or Dispatcher()
         self.client = httpx.AsyncClient(
-            base_url="http://127.0.0.1:8881",
+            base_url=deployment.studio("TRANSLATION"),
             trust_env=False,
             # Windows Proactor can raise WSAECONNRESET when an idle Studio
             # socket is reused after the server's keep-alive timeout.
@@ -205,7 +206,10 @@ class Translations:
         except HTTPException as exc:
             # Failed regeneration must never displace a usable translation.
             if (
-                exc.status_code in (422, 503)
+                (
+                    exc.status_code == 422
+                    or (exc.status_code == 503 and not deployment.enabled())
+                )
                 and authorized()
                 and self.items.get(i, (None,))[0] == j.source
                 and not self.status(i)["active"]

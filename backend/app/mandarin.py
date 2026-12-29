@@ -10,6 +10,7 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from . import deployment
 from .audio_cache import Preferences
 from .audio_cache import validate as check_wave
 from .meaning import require_text
@@ -42,7 +43,7 @@ def payload(p, text):
 class Provider:
     def __init__(self, transport=None):
         self.http = httpx.AsyncClient(
-            base_url="http://127.0.0.1:8882",
+            base_url=deployment.studio("MANDARIN"),
             transport=transport,
             trust_env=False,
             # Windows Proactor can raise WSAECONNRESET when an idle Studio

@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import history, mandarin
+from . import deployment, history, mandarin
 from .audio_cache import Cache, Preferences, briefing, signature
 from .dispatch import Dispatcher
 from .meaning import require_text
@@ -42,9 +42,13 @@ class Batch(BaseModel):
 
 class Audio:
     def __init__(self, transport=None, *, dev=False, folder=None):
-        url = os.getenv("READER_KOKORO_BASE_URL", "http://127.0.0.1:8880")
+        url = (
+            deployment.studio("KOKORO")
+            if deployment.enabled()
+            else os.getenv("READER_KOKORO_BASE_URL", "http://127.0.0.1:8880")
+        )
         if (
-            url != "http://127.0.0.1:8880"
+            url != deployment.studio("KOKORO")
             or os.getenv("READER_TTS_PROVIDER", "kokoro") != "kokoro"
         ):
             raise RuntimeError("Only local Kokoro is supported")

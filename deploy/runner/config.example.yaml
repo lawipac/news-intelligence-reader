@@ -1,0 +1,22 @@
+log:
+  level: info
+runner:
+  file: /var/lib/gitea-runner/.runner
+  capacity: 1
+  timeout: 1h
+  shutdown_timeout: 90s
+  insecure: false
+  labels:
+    - "reader-linux-amd64:docker://@IMAGE@"
+cache:
+  enabled: false
+container:
+  privileged: false
+  force_pull: false
+  force_rebuild: false
+  options: "--security-opt=no-new-privileges --cap-drop=ALL --pids-limit=512"
+  valid_volumes: []
+  docker_host: "-"
+  workdir_parent: workspace
+host:
+  workdir_parent: /var/lib/gitea-runner/workspace

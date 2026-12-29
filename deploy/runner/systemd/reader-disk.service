@@ -1,0 +1,9 @@
+[Unit]
+Description=Stop accepting Reader jobs at the disk reserve
+ConditionUser=gitea-runner
+
+[Service]
+Type=oneshot
+Environment=PATH=/opt/gitea-runner/bin:/usr/bin:/bin
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=/bin/bash -c '/opt/gitea-runner/bin/guard.sh || systemctl --user stop reader-runner.service'

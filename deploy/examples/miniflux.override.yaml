@@ -1,0 +1,11 @@
+# Example override for the existing Miniflux project, after review.
+services:
+  miniflux:
+    networks:
+      default: {}
+      reader:
+        aliases: [miniflux]
+networks:
+  reader:
+    external: true
+    name: reader-miniflux

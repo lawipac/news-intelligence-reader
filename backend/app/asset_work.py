@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 
-from . import mandarin
+from . import deployment, mandarin
 from .audio_cache import signature
 from .meaning import require_text
 from .translation import Job
@@ -197,7 +197,8 @@ class AssetWork:
             self.stage(b, i, asset, "failed", "Needs translation")
             return
         start = time.perf_counter()
-        for delay in (0, 2, 8):
+        delay = 0
+        while True:
             if delay:
                 await asyncio.sleep(
                     max(delay, self.a.backoff - time.monotonic())
@@ -232,8 +233,21 @@ class AssetWork:
                 if not allowed():
                     self.stage(b, i, asset, "waiting")
                     return
-                if exc.status_code == 503 and delay < 8:
-                    continue
+                if exc.status_code == 503:
+                    if delay < 8:
+                        delay = 2 if delay == 0 else 8
+                        continue
+                    if not force and await deployment.wait_available(
+                        asset,
+                        self.a,
+                        self.translations,
+                        allowed,
+                        lambda msg: self.stage(b, i, asset, "waiting", msg),
+                    ):
+                        delay = 0
+                        continue
+                    if not allowed():
+                        return
                 self.stage(b, i, asset, "failed", str(exc.detail)[:160])
                 return
 

@@ -17,6 +17,26 @@ type Log = {
   target: number;
   outcome: string;
 };
+type ServiceReport = {
+  providers: { name: string; state: string }[];
+  revision: string;
+};
+const report = ref<ServiceReport>();
+const checking = ref(false);
+const serviceError = ref("");
+async function inspectServices() {
+  if (checking.value) return;
+  checking.value = true;
+  serviceError.value = "";
+  report.value = undefined;
+  try {
+    report.value = await accountApi<ServiceReport>("services");
+  } catch {
+    serviceError.value = "Unable to check services.";
+  } finally {
+    checking.value = false;
+  }
+}
 const props = defineProps<{ admin?: boolean }>();
 const me = ref<User & { timezone: string; language: string }>(),
   users = ref<User[]>([]),
@@ -120,6 +140,21 @@ onMounted(() => run());
       <h1>Administration</h1>
       <a href="/" @click="navigate($event, '/')">Back to Reader</a>
     </div>
+    <details v-if="admin && deployed && !action">
+      <summary>Reader build and AI services</summary>
+      <button type="button" :disabled="checking" @click="inspectServices">
+        {{ checking ? "Checking…" : "Check services" }}
+      </button>
+      <div role="status" style="overflow-wrap: anywhere">
+        {{ serviceError }}
+        <template v-if="report">
+          <p>Build {{ report.revision }}</p>
+          <p v-for="provider in report.providers" :key="provider.name">
+            {{ provider.name }} · {{ provider.state }}
+          </p>
+        </template>
+      </div>
+    </details>
     <fieldset :disabled="busy">
       <p role="status">{{ busy ? "Checking…" : note }}</p>
       <p v-if="error" role="alert">{{ error }}</p>
