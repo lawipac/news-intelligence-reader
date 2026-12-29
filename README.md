@@ -8,7 +8,11 @@ Phase 3I.12D.8A activated the [repository-only runner](deploy/runner/ubuntu-dev/
 
 ## Phase 3I.12D.9 · Reader CI
 
-[Gitea Actions](.gitea/workflows/reader.yml) checks pushes to main on ubuntu-dev. The [offline build dispatcher](deploy/ci/README.md) runs automated tests and builds a local Linux AMD64 image tagged by commit after a non-root smoke check. Publication and deployment remain disabled.
+[Gitea Actions](.gitea/workflows/reader.yml) checks pushes to main on ubuntu-dev. The [offline build dispatcher](deploy/ci/README.md) runs automated tests and builds a local Linux AMD64 image tagged by commit after a non-root smoke check.
+
+## Phase 3I.12D.10 · Registry publication
+
+Successful main builds publish a version and full commit tag under `git.lawipac.com/lawipac/news-intelligence-reader`. The publisher verifies a digest pull before reporting success. See [retention and rollback](deploy/ci/PUBLICATION.md). Production deployment remains disabled.
 
 ## Phase 3I.12A · Linux AMD64 deployment review
 

@@ -157,7 +157,7 @@ def build(root, sha):
     return f"Backend and frontend checks passed\nRuntime smoke passed\n{tag}\n{image['Id']}\nPASS {sha}\n"
 
 
-def process(cid, branch):
+def process(cid, branch, publish=False):
     if docker("inspect", "-f", "{{.Config.Image}}", cid).strip() != IMAGE:
         return
     try:
@@ -180,6 +180,17 @@ def process(cid, branch):
             prepare(root)
             step = "offline checks and image build"
             result = build(root, sha)
+        if publish:
+            if branch != "main":
+                raise ValueError("Publication requires main")
+            step = "registry publication and digest verification"
+            receipt = subprocess.run(
+                [sys.executable, "-IB", str(BASE / "publisher.py"), "publish", sha],
+                timeout=540,
+                capture_output=True,
+                check=True,
+            ).stdout.decode()
+            result = receipt + result
     except (
         ValueError,
         KeyError,
@@ -220,7 +231,7 @@ if __name__ == "__main__":
             for container in docker(
                 "ps", "--no-trunc", "-q", "--filter", "name=GITEA-ACTIONS-TASK-"
             ).splitlines():
-                process(container, sys.argv[1])
+                process(container, sys.argv[1], sys.argv[2:] == ["--publish"])
         except (OSError, subprocess.SubprocessError) as exc:
             print(type(exc).__name__, flush=True)
         time.sleep(4)

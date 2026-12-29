@@ -1,6 +1,6 @@
 # Reader CI on ubuntu-dev
 
-A push to Gitea main runs .gitea/workflows/reader.yml. GitHub is a mirror. The job waits for the local dispatcher and reports its result. No pull request triggers, registry uploads, production secrets or deployment steps are included.
+A push to Gitea main runs .gitea/workflows/reader.yml. GitHub is a mirror. The job waits for the local dispatcher and reports its result. The trusted dispatcher handles [versioned publication](PUBLICATION.md) after testing. No pull request triggers, production secrets or deployment steps are included.
 
 The runner account has one slot. The Actions job stays offline without a Docker socket. Its short-lived token travels through the job's private shared memory into the trusted dispatcher. That service can access rootless Docker, so its scripts and Dockerfile must remain administrator-owned. Only the fixed Gitea API origin receives the token. The dispatcher checks the current branch head and fetches an archive by exact SHA. A superseded run may fail the head check. No repository workflow can update the installed dispatcher automatically. Limit workflow write access to trusted maintainers.
 

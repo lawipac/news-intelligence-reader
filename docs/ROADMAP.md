@@ -79,7 +79,8 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3I.12D.7 | Repository registration | Verified runner 1 on repository 26 only. Service inactive, zero tasks. |
 | 3I.12D.8–8A | Runner activation and isolation | Synthetic run 1 passed in 25 seconds. Temporary branch removed. |
 | 3I.12D.9 | [Reader CI](../deploy/ci/README.md) | Gitea verification run 7 passed in 40 seconds. Offline tests and local image build with non-root smoke check. |
-| 3I.12D.10–11 | Further pipeline work | Publication and deployment pending separate approvals. |
+| 3I.12D.10 | [Versioned Gitea publication](../deploy/ci/PUBLICATION.md) | Verified baseline 733cd66, digest checks and retention review. No deployment. |
+| 3I.12D.11 | Further pipeline work | Pending separate approval. |
 | 3I.12E–3I.14 | CI publication, VPS deployment, cutover and sign-off | Pending. No automatic deployment. |
 | 4: intelligence | Personal archive, deduplication, topic grouping, research and historical reasoning | On hold. The owner confirmed no existing AI Worker. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |
