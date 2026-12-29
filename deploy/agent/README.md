@@ -2,6 +2,14 @@
 
 The agent is separate from the CI job and Reader image. No production private key, live feed or VPS credentials are part of this kit.
 
+## 11K private deployment
+
+Gitea run 10 produced revision 97c0cbc15160932c6915ef325b55cf76d244c019 and digest sha256:d6dc3c5fa193c4e40e5ba2ea7c863d0400a63681819a648c5fa1b7fb9434d371. The manual baseline was signed, verified and bootstrapped paused. Keep the timer disabled and the Windows Reader stopped. The prior LAN override is backed up and must stay out of use until ingress restrictions are approved.
+
+The snapshot verified 707 files including 686 recordings and 20 SQLite databases. Integrity and all original table counts passed after startup. Miniflux and all three Studios responded to health checks. The temporary SSH tunnel served the frontend, assets and readiness endpoint with the configured Host header. A wrong host returned 403 and direct LAN access failed as intended. Authenticated browser use requires a private HTTPS route. No public routing changed.
+
+For a fallback, stop the VPS Reader before restarting Windows. Preserve any new VPS writes and reconcile them first. Never run both schedulers. Do not rerun bootstrap or restore over populated storage.
+
 ## 11J installation record
 
 The News VPS agent passed 18 offline tests against the installed modules. The service is inactive and the timer disabled. The activation flag, stable manifest and initial state are absent. The operations view is configured as a read-only mount. No Reader container was created.

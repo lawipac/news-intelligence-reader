@@ -84,7 +84,8 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3I.12D.11G | Isolated ubuntu-dev rehearsal | Passed five-minute observation, failed candidate rollback, quarantine and snapshot verification with synthetic data. |
 | 3I.12D.11H–I | VPS assessment and preparation | Backup restore tested, protected directories staged and Miniflux attached to the Reader bridge without restarting. |
 | 3I.12D.11J | Agent installation and trust setup | Installed inactive. Package manifest and signing key verified. No Reader container. |
-| 3I.12D.11K–M | Initial deployment through activation | Pending separate approvals. |
+| 3I.12D.11K | Initial private deployment | Signed run 10, verified Windows snapshot, restored data and checked private SSH access. Baseline paused. |
+| 3I.12D.11L–M | Update verification and activation | Pending separate approvals. |
 | 3I.12E–3I.14 | CI publication, VPS deployment, cutover and sign-off | Pending. No automatic deployment. |
 | 4: intelligence | Personal archive, deduplication, topic grouping, research and historical reasoning | On hold. The owner confirmed no existing AI Worker. |
 | 5: learning | Vocabulary capture, optional Anki export/integration | Confirm card schema/audio provider and explicit user action; test only against dummy deck until authorized. |
