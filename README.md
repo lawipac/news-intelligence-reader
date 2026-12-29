@@ -14,9 +14,9 @@ Phase 3I.12D.8A activated the [repository-only runner](deploy/runner/ubuntu-dev/
 
 Successful main builds publish a version and full commit tag under `git.lawipac.com/lawipac/news-intelligence-reader`. The publisher verifies a digest pull before reporting success. See [retention and rollback](deploy/ci/PUBLICATION.md). Production deployment remains disabled.
 
-## Phase 3I.12D.11A–K · Private deployment
+## Phase 3I.12D.11A–M · Private deployment
 
-The [deployment agent and acceptance checklist](deploy/agent/README.md) cover signed release handoff, automatic update policy, listening-aware deferral, monitoring and rollback. The News VPS runs the migrated Reader on loopback only. The Windows Reader remains stopped. Automatic updates are paused and public cutover is pending.
+The [deployment agent and acceptance checklist](deploy/agent/README.md) cover signed release handoff, automatic update policy, listening-aware deferral, monitoring and rollback. The News VPS runs the migrated Reader on loopback behind the restricted review listener. A one-time automatic update and controlled rollback passed. The Windows Reader remains stopped. Eligible successful Gitea main builds update the private review site automatically. Public cutover is pending.
 
 ## Phase 3I.12A · Linux AMD64 deployment review
 

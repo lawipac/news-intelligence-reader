@@ -2,6 +2,22 @@
 
 The agent is separate from the CI job and Reader image. No production private key, live feed or VPS credentials are part of this kit.
 
+## 11M automatic updates for private review
+
+This supersedes the paused setup below. Gitea is authoritative and GitHub is a mirror. Only successful push builds of the current main head with the pinned workflow, expected runner and job, matching publisher receipt and supported compatibility declaration qualify. Run IDs above 11 are the sequence. Intermediate revisions may be skipped.
+
+On ubuntu-dev, reader-promote.timer checks every minute. Root-owned modules in /usr/local/lib/reader-promote use a dedicated read:repository token and seed in /etc/reader-signing. Only signed releases go to /var/lib/reader-signed/stable.json. The forced SSH command serves only this file to News. The unprivileged reader-receive.timer job on News checks every minute with a pinned host key and verifies signatures and ordering. The privileged deployment timer polls every five minutes plus jitter and observes replacements for five minutes. Check systemctl list-timers and journalctl for each job. Read deployment/view/status.json while the CLI lock is held.
+
+Set policy.json to manual before merging any incompatible, migration, credential-format or uncertain change. Only schema 1 with migration none and rollback compatibility is accepted automatically. Review runner or workflow changes independently and install trusted host modules separately. Never execute checkout code in the signer. Keep keys and sequence state backed up outside Git.
+
+To suspend switches on News, stop reader-deploy.timer, let active work finish and run reader-deploy pause. Disable the timer and remove the enabled flag for durable shutdown. Check backups before reader-deploy rollback. Publish a fresh digest after rollback. Review pending releases before restoring the flag, running reader-deploy resume and enabling the timer with --now.
+
+## 11L controlled private review
+
+A transient systemd timer scheduled one poll with a read-only candidate manifest mounted over the normal inbox for that unit only. Gitea run 11 built documentation-only revision a2a54d54be543a5384de7bd41e4e5d84f4c6e8ca. The signed image passed ten observation checks. The agent paused and an operator rollback restored run 10, also passing ten checks. Each systemd transaction took about 314 seconds including observation. This measures transaction duration, not downtime.
+
+Windows HTTPS checks passed for both images. Both snapshots verified 745 entries each. All 718 recording hashes and three key file hashes matched. Twenty SQLite databases passed integrity checks with unchanged table counts. The stable manifest and Compose configuration stayed unchanged. The production timer remains disabled. Run 11 is quarantined. Use a new digest and sequence 3 or higher for the next release. Continuous release delivery and failure-triggered rollback on the live site were outside this test.
+
 ## 11K private deployment
 
 Gitea run 10 produced revision 97c0cbc15160932c6915ef325b55cf76d244c019 and digest sha256:d6dc3c5fa193c4e40e5ba2ea7c863d0400a63681819a648c5fa1b7fb9434d371. The manual baseline was signed, verified and bootstrapped paused. Keep the timer disabled and the Windows Reader stopped. The prior LAN override is backed up and must stay out of use until ingress restrictions are approved.
@@ -72,7 +88,7 @@ The tests generate ephemeral signing keys, use temporary fixture state, simulate
 Review before further work:
 
 - [ ] Confirm the read-only admin panel and busy/degraded states.
-- [ ] Confirm rollback preserves current data and locks out repeated failures.
+- [x] Confirm rollback preserves current data and locks out repeated failures.
 - [ ] Review manual-only migration policy and retention recommendations.
 - [x] Authorize 11G for a disposable rootless Docker rehearsal on ubuntu-dev.
 - [ ] Before production, separately verify registry pulls by digest, production TCP probes, privileged service boundaries, actual client downtime, reboot recovery and multi-account listening.

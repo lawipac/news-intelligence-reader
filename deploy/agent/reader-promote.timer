@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule reader-promote
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
