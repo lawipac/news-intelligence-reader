@@ -1,4 +1,5 @@
 import asyncio
+import re
 from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from typing import Literal
@@ -141,14 +142,33 @@ TRACKING_KEYS = {
 }
 
 
-def article_query(query):
+def article_query(query, *, host="", path=""):
     """Drop campaign metadata and rebuild only known public identifiers."""
+    # FT sometimes appends its syndication flag with a second '?' even
+    # when a linked video already has a query. Never forward that flag.
+    if host in {"www.ft.com", "ig.ft.com", "www.youtube.com"}:
+        query = re.sub(
+            r"(?:^|[?&])syn-[0-9a-fA-F]{8}=[01](?:\?syn-[0-9a-fA-F]{8}=[01])?\Z",
+            "",
+            query,
+        )
+    video = host == "www.youtube.com" and path == "/watch"
     public = []
     for key, value in parse_qsl(
         query, keep_blank_values=True, strict_parsing=True, max_num_fields=32
     ):
         name = key.lower()
         if name.startswith("utm_") or name in TRACKING_KEYS:
+            continue
+        if host == "www.smh.com.au" and key == "ref" and value == "rss":
+            continue
+        if video:
+            if any(k == key for k, _ in public) or not (
+                (key == "v" and re.fullmatch(r"[A-Za-z0-9_-]{11}", value))
+                or (key == "t" and re.fullmatch(r"[0-9]{1,8}s?", value))
+            ):
+                raise ValueError
+            public.append((key, value))
             continue
         if (
             key not in {"id", "p", "page", "article_id"}
@@ -159,6 +179,8 @@ def article_query(query):
         ):
             raise ValueError
         public.append((key, value))
+    if video and "v" not in dict(public):
+        raise ValueError
     return urlencode(public)
 
 
@@ -177,7 +199,9 @@ def link(url):
             and "%" not in p.netloc
             and p.fragment in ("", "section", "comments", "top")
         ):
-            return p._replace(query=article_query(p.query)).geturl()
+            return p._replace(
+                query=article_query(p.query, host=p.hostname, path=p.path)
+            ).geturl()
     except ValueError:
         pass
     return None

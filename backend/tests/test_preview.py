@@ -253,3 +253,38 @@ def test_feed_links(suffix, clean):
 )
 def test_reject_private_links(url):
     assert miniflux.link(url) is None
+
+
+@pytest.mark.parametrize(
+    ("base", "suffix", "clean"),
+    [
+        ("https://www.ft.com/content/example", "?syn-a1b2c3d4=1", ""),
+        ("https://www.ft.com/video/example", "?syn-a1b2c3d4=1?syn-a1b2c3d4=1", ""),
+        ("https://ig.ft.com/example/", "?syn-a1b2c3d4=0", ""),
+        ("https://www.smh.com.au/story.html", "?ref=rss&utm_source=news", ""),
+        (
+            "https://www.youtube.com/watch",
+            "?v=Demo_id-123?syn-a1b2c3d4=1",
+            "?v=Demo_id-123",
+        ),
+        (
+            "https://www.youtube.com/watch",
+            "?v=Demo_id-123&t=2s?syn-a1b2c3d4=1",
+            "?v=Demo_id-123&t=2s",
+        ),
+        ("https://www.ft.com/content/example", "?token=private&syn-a1b2c3d4=1", None),
+        ("https://www.ft.com/content/example", "?syn-a1b2c3d4=1?key=private", None),
+        ("https://www.smh.com.au/story.html", "?ref=private", None),
+        ("https://www.smh.com.au/story.html", "?ref=rss&signature=private", None),
+        ("https://publisher.invalid/news", "?ref=rss", None),
+        ("https://www.ft.com.example.invalid/news", "?syn-a1b2c3d4=1", None),
+        ("https://www.youtube.com/watch", "?v=Demo_id-123&v=Demo_id-123", None),
+        ("https://www.youtube.com/watch", "?v=Demo_id-123&t=2s?key=private", None),
+        ("https://www.youtube.com/watch", "?v=Demo_id-123&access_token=private", None),
+        ("https://www.youtube.com/watch", "?v=short", None),
+        ("https://www.youtube.com/watch", "?t=2s", None),
+        ("https://publisher.invalid/watch", "?v=Demo_id-123", None),
+    ],
+)
+def test_publisher_feed_markers(base, suffix, clean):
+    assert miniflux.link(base + suffix) == (None if clean is None else base + clean)
