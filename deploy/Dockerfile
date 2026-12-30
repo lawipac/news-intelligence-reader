@@ -5,6 +5,7 @@ COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/index.html frontend/vite.config.ts frontend/tsconfig.json frontend/eslint.config.js ./
 COPY frontend/src/ ./src/
+ARG REVISION
 RUN npm run lint && npm run typecheck && npm run test:unit && npm run build -- --mode accounts
 
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS base

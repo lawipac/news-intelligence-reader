@@ -1,6 +1,11 @@
 import { shallowRef } from "vue";
 export const managementVersion =
-  import.meta.env.MODE === "accounts" ? "v3H.26" : "v3H.22";
+  import.meta.env.MODE === "accounts"
+    ? "v3H.26" +
+      (import.meta.env.READER_REVISION
+        ? ` · ${import.meta.env.READER_REVISION}`
+        : "")
+    : "v3H.22";
 export const staged = import.meta.env.MODE === "reviewlive";
 export const deployed = staged || import.meta.env.MODE === "accounts";
 export const playbackReview = import.meta.env.MODE === "playback";
