@@ -38,6 +38,31 @@ class Selection(BaseModel, extra="forbid"):
     ids: list[PositiveInt] = Field(max_length=500)
 
 
+# Only stable categories may leave Studio. Never echo raw errors or subscriber text.
+PARAGRAPH_REASONS = {
+    "Check numeric values": "numbers",
+    "Check currency": "currency",
+    "Check glossary term": "terminology",
+    "Incomplete": "incomplete",
+    "Missing Chinese text": "language",
+    "Unexpected formatting": "format",
+    "Unbalanced quotation marks": "quotes",
+}
+
+
+def paragraph_reason(response):
+    try:
+        data = response.json()
+    except ValueError:
+        return "validation"
+    reason = data.get("detail") if isinstance(data, dict) else None
+    return (
+        PARAGRAPH_REASONS.get(reason, "validation")
+        if isinstance(reason, str)
+        else "validation"
+    )
+
+
 class ArticleChunk(BaseModel, extra="forbid"):
     source: str = Field(pattern="^[a-f0-9]{64}$")
     text: str = Field(min_length=1, max_length=480)
@@ -140,6 +165,7 @@ class Translations:
                 # A headline can introduce unrelated numbers or glossary terms.
                 # As in the long-form reader, allow one independent Qwen pass
                 # within the same admission slot, timeout and validation policy.
+                reason = "validation"
                 for standalone in (False, True):
                     if standalone and len(chunk.text) > 400:
                         break
@@ -156,19 +182,27 @@ class Translations:
                         timeout=45,
                     )
                     if response.status_code == 422:
+                        reason = paragraph_reason(response)
                         continue
                     response.raise_for_status()
                     result = Result.model_validate(response.json())
                     if result.model != PRIMARY:
+                        reason = "validation"
                         break
                     text = (result.title if standalone else result.excerpt).strip()
-                    if not re.search(r"[\u3400-\u9fff]", text) or re.search(
-                        r"</?\w|[{}]", text
-                    ):
+                    if not re.search(r"[\u3400-\u9fff]", text):
+                        reason = "language"
+                        continue
+                    if re.search(r"</?\w|[{}]", text):
+                        reason = "format"
                         continue
                     check()
                     return {"text": text, "model": PRIMARY, "target": "zh-Hans"}
-                raise HTTPException(422, "Paragraph failed validation")
+                raise HTTPException(
+                    422,
+                    "Paragraph failed validation",
+                    headers={"X-Reader-Validation": reason},
+                )
         except (KeyError, OSError, ValueError, httpx.HTTPError):
             raise HTTPException(503, "Local article translation unavailable") from None
 

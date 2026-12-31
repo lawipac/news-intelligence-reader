@@ -572,6 +572,11 @@ async def test_mobile_article_translation(multi):
     assert result.json()["model"] == "Qwen3-8B"
     assert result.json()["text"]
     assert result.headers["cache-control"] == "no-store"
+    rejected = await c.post(
+        path, json=data | {"text": "Missing synthetic translation."}
+    )
+    assert rejected.status_code == 422
+    assert rejected.headers["x-reader-validation"] == "validation"
     assert (await c.get(root)).json() == before
     assert (
         await c.post(path, json=data, headers={"origin": "https://invalid.example"})
@@ -607,8 +612,10 @@ async def test_mobile_standalone_retry(tmp_path):
         payload = json.loads(request.content)
         calls.append(payload)
         assert payload["model"] == "Qwen3-8B"
+        if payload["title"] == "Check amounts":
+            return httpx.Response(422, json={"detail": "Check numeric values"})
         if payload["excerpt"] or payload["title"] != "A short paragraph.":
-            return httpx.Response(422)
+            return httpx.Response(422, json={"detail": "untrusted private text"})
         return httpx.Response(
             200,
             json={
@@ -640,11 +647,17 @@ async def test_mobile_standalone_retry(tmp_path):
         assert (await translate("A short paragraph."))["text"] == "一段短文"
         assert len(calls) == 2
         assert calls[-1]["excerpt"] == ""
-        for text, count in [("Rejected twice", 2), ("x" * 401, 1)]:
+        for text, count, reason in [
+            ("Rejected twice", 2, "validation"),
+            ("x" * 401, 1, "validation"),
+            ("Check amounts", 2, "numbers"),
+        ]:
             calls.clear()
             with pytest.raises(HTTPException) as exc:
                 await translate(text)
             assert exc.value.status_code == 422
             assert len(calls) == count
+            assert exc.value.headers == {"X-Reader-Validation": reason}
+            assert "private" not in exc.value.detail
     finally:
         await svc.close()
