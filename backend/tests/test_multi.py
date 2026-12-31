@@ -547,3 +547,48 @@ async def test_meaningless_articles(multi, monkeypatch):
     stub["content"] = "A genuine excerpt from the publisher."
     assert (await c.get("/api/entries?view=all")).json()["items"][0]["id"] == i
     assert (await c.get(root)).json()["total"] == 0
+
+
+@pytest.mark.anyio
+async def test_mobile_article_translation(multi):
+    c, *_ = multi
+    path = "/api/translation/1/paragraph"
+    assert (await c.post(path, json={})).status_code == 401
+    await login(c)
+    item = (await c.get("/api/entries?view=all")).json()["items"][0]
+    root = f"/api/translation/{item['id']}"
+    path = root + "/paragraph"
+    before = (await c.get(root)).json()
+    support = (await c.get(path)).json()
+    assert support == {
+        "source": before["source"],
+        "model": "Qwen3-8B",
+        "target": "zh-Hans",
+        "maxChars": 480,
+    }
+    data = {"source": before["source"], "text": item["excerpt"]}
+    result = await c.post(path, json=data)
+    assert result.status_code == 200, result.text
+    assert result.json()["model"] == "Qwen3-8B"
+    assert result.json()["text"]
+    assert result.headers["cache-control"] == "no-store"
+    assert (await c.get(root)).json() == before
+    assert (
+        await c.post(path, json=data, headers={"origin": "https://invalid.example"})
+    ).status_code == 403
+    assert (
+        await c.post(path, json=data, headers={"x-reader-device": "wrong"})
+    ).status_code == 401
+    for invalid, status in [
+        ({"source": "0" * 64}, 409),
+        ({"text": " "}, 422),
+        ({"text": "private content" * 40}, 422),
+        ({"text": "private content" * 300}, 413),
+        ({"cookie": "private content"}, 422),
+        ({"model": "other"}, 422),
+    ]:
+        r = await c.post(path, json=data | invalid)
+        assert r.status_code == status
+        assert "private content" not in r.text
+    await login(c, "bob")
+    assert (await c.post(path, json=data)).status_code == 409

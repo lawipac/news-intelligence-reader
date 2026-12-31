@@ -1,4 +1,4 @@
-"""Account-local translations. Only the Reader supplies source text."""
+"""Account-local Reader translations, including ephemeral mobile article chunks."""
 
 import asyncio
 import json
@@ -36,6 +36,11 @@ class Result(BaseModel, extra="forbid"):
 
 class Selection(BaseModel, extra="forbid"):
     ids: list[PositiveInt] = Field(max_length=500)
+
+
+class ArticleChunk(BaseModel, extra="forbid"):
+    source: str = Field(pattern="^[a-f0-9]{64}$")
+    text: str = Field(min_length=1, max_length=480)
 
 
 class Job(BaseModel, extra="forbid"):
@@ -93,6 +98,71 @@ class Translations:
         )
         self.items = {}
         self.pending = {}
+        self.chunk_lock = asyncio.Lock()
+        self.chunk_window = time.monotonic()
+        self.chunk_count = 0
+
+    def studio_key(self):
+        key = (
+            "x" * 40
+            if getattr(self, "synthetic", False)
+            else Path(os.environ["READER_TRANSLATION_KEY_FILE"])
+            .read_text("ascii")
+            .strip()
+        )
+        if len(key) < 32:
+            raise ValueError
+        return key
+
+    async def article_chunk(self, i, chunk, authorized):
+        # Mobile publisher sessions stay on the device. Never persist their text in
+        # the headline history or send it to an alternative provider.
+        def check():
+            if not authorized():
+                raise HTTPException(403)
+            self.check_visible(i)
+            return self.current(i, chunk.source)[0]
+
+        check()
+        if time.monotonic() - self.chunk_window >= 60:
+            self.chunk_window = time.monotonic()
+            self.chunk_count = 0
+        if self.chunk_lock.locked() or self.chunk_count >= 120:
+            raise HTTPException(429, "Article translation busy")
+        self.chunk_count += 1
+        try:
+            async with (
+                self.chunk_lock,
+                asyncio.timeout(60),
+                self.worker.slot({"priority": 3.5}),
+            ):
+                title = check()
+                response = await self.client.post(
+                    "/v1/translate",
+                    headers={"Authorization": "Bearer " + self.studio_key()},
+                    json={
+                        "model": PRIMARY,
+                        "target": "zh-Hans",
+                        "title": title[:400],
+                        "excerpt": chunk.text,
+                    },
+                    timeout=45,
+                )
+                if response.status_code == 422:
+                    raise HTTPException(422, "Paragraph failed validation")
+                response.raise_for_status()
+                result = Result.model_validate(response.json())
+                text = result.excerpt.strip()
+                if (
+                    result.model != PRIMARY
+                    or not re.search(r"[\u3400-\u9fff]", text)
+                    or re.search(r"</?\w|[{}]", text)
+                ):
+                    raise HTTPException(422, "Paragraph failed validation")
+                check()
+                return {"text": text, "model": PRIMARY, "target": "zh-Hans"}
+        except (KeyError, OSError, ValueError, httpx.HTTPError):
+            raise HTTPException(503, "Local article translation unavailable") from None
 
     def remember(self, items):
         items = list(items)
@@ -227,17 +297,7 @@ class Translations:
                 title, excerpt = self.current(i, j.source)
                 if not authorized():
                     raise HTTPException(403)
-                key = (
-                    "x" * 40
-                    if getattr(self, "synthetic", False)
-                    else (
-                        Path(os.environ["READER_TRANSLATION_KEY_FILE"])
-                        .read_text("ascii")
-                        .strip()
-                    )
-                )
-                if len(key) < 32:
-                    raise ValueError
+                key = self.studio_key()
                 # Only a recognized Studio validation failure permits one model switch.
                 candidates = (
                     (PRIMARY, "HY-MT1.5-7B") if j.model == PRIMARY else (j.model,)
@@ -388,6 +448,46 @@ class Translations:
 
 def routes(service, authorize):
     api = APIRouter(prefix="/translation")
+
+    @api.get("/{i}/paragraph")
+    async def paragraph_support(request: Request, i: PositiveInt):
+        s = service(request)
+        if not authorize(request, s)():
+            raise HTTPException(403)
+        s.check_visible(i)
+        if i not in s.items:
+            raise HTTPException(409, "Reopen the article")
+        return {
+            "source": s.items[i][0],
+            "model": PRIMARY,
+            "target": "zh-Hans",
+            "maxChars": 480,
+        }
+
+    @api.post("/{i}/paragraph")
+    async def paragraph(request: Request, i: PositiveInt):
+        s = service(request)
+        allowed = authorize(request, s)
+        if not allowed():
+            raise HTTPException(403)
+        if (
+            request.headers.get("content-type", "").split(";")[0].strip()
+            != "application/json"
+        ):
+            raise HTTPException(415)
+        raw = bytearray()
+        async for part in request.stream():
+            if len(raw) + len(part) > 4096:
+                raise HTTPException(413)
+            raw.extend(part)
+        # FastAPI's default validation response can echo subscriber text.
+        try:
+            chunk = ArticleChunk.model_validate_json(raw)
+        except ValueError:
+            raise HTTPException(422, "Invalid paragraph") from None
+        if not chunk.text.strip() or "\x00" in chunk.text:
+            raise HTTPException(422, "Invalid paragraph")
+        return await s.article_chunk(i, chunk, allowed)
 
     @api.post("/status")
     async def status(request: Request, selection: Selection):
