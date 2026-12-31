@@ -592,3 +592,59 @@ async def test_mobile_article_translation(multi):
         assert "private content" not in r.text
     await login(c, "bob")
     assert (await c.post(path, json=data)).status_code == 409
+
+
+@pytest.mark.anyio
+async def test_mobile_standalone_retry(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from app.translation import ArticleChunk, Translations
+
+    calls = []
+
+    def studio(request):
+        payload = json.loads(request.content)
+        calls.append(payload)
+        assert payload["model"] == "Qwen3-8B"
+        if payload["excerpt"] or payload["title"] != "A short paragraph.":
+            return httpx.Response(422)
+        return httpx.Response(
+            200,
+            json={
+                "title": "一段短文",
+                "excerpt": "",
+                "model": "Qwen3-8B",
+                "policy": "fixture",
+                "version": "a" * 64,
+                "glossary": "b" * 64,
+                "ms": 1,
+                "validated": True,
+                "target": "zh-Hans",
+            },
+        )
+
+    svc = Translations(folder=tmp_path, transport=httpx.MockTransport(studio))
+    svc.synthetic = True
+    try:
+        svc.remember(
+            [SimpleNamespace(id=7, title="A separate headline", excerpt="Summary")]
+        )
+        source = svc.items[7][0]
+
+        async def translate(text):
+            return await svc.article_chunk(
+                7, ArticleChunk(source=source, text=text), lambda: True
+            )
+
+        assert (await translate("A short paragraph."))["text"] == "一段短文"
+        assert len(calls) == 2
+        assert calls[-1]["excerpt"] == ""
+        for text, count in [("Rejected twice", 2), ("x" * 401, 1)]:
+            calls.clear()
+            with pytest.raises(HTTPException) as exc:
+                await translate(text)
+            assert exc.value.status_code == 422
+            assert len(calls) == count
+    finally:
+        await svc.close()

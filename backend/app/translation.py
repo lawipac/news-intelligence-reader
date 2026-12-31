@@ -136,31 +136,39 @@ class Translations:
                 asyncio.timeout(60),
                 self.worker.slot({"priority": 3.5}),
             ):
-                title = check()
-                response = await self.client.post(
-                    "/v1/translate",
-                    headers={"Authorization": "Bearer " + self.studio_key()},
-                    json={
-                        "model": PRIMARY,
-                        "target": "zh-Hans",
-                        "title": title[:400],
-                        "excerpt": chunk.text,
-                    },
-                    timeout=45,
-                )
-                if response.status_code == 422:
-                    raise HTTPException(422, "Paragraph failed validation")
-                response.raise_for_status()
-                result = Result.model_validate(response.json())
-                text = result.excerpt.strip()
-                if (
-                    result.model != PRIMARY
-                    or not re.search(r"[\u3400-\u9fff]", text)
-                    or re.search(r"</?\w|[{}]", text)
-                ):
-                    raise HTTPException(422, "Paragraph failed validation")
-                check()
-                return {"text": text, "model": PRIMARY, "target": "zh-Hans"}
+                key = self.studio_key()
+                # A headline can introduce unrelated numbers or glossary terms.
+                # As in the long-form reader, allow one independent Qwen pass
+                # within the same admission slot, timeout and validation policy.
+                for standalone in (False, True):
+                    if standalone and len(chunk.text) > 400:
+                        break
+                    title = check()
+                    response = await self.client.post(
+                        "/v1/translate",
+                        headers={"Authorization": "Bearer " + key},
+                        json={
+                            "model": PRIMARY,
+                            "target": "zh-Hans",
+                            "title": chunk.text if standalone else title[:400],
+                            "excerpt": "" if standalone else chunk.text,
+                        },
+                        timeout=45,
+                    )
+                    if response.status_code == 422:
+                        continue
+                    response.raise_for_status()
+                    result = Result.model_validate(response.json())
+                    if result.model != PRIMARY:
+                        break
+                    text = (result.title if standalone else result.excerpt).strip()
+                    if not re.search(r"[\u3400-\u9fff]", text) or re.search(
+                        r"</?\w|[{}]", text
+                    ):
+                        continue
+                    check()
+                    return {"text": text, "model": PRIMARY, "target": "zh-Hans"}
+                raise HTTPException(422, "Paragraph failed validation")
         except (KeyError, OSError, ValueError, httpx.HTTPError):
             raise HTTPException(503, "Local article translation unavailable") from None
 
