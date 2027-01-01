@@ -143,3 +143,24 @@ Completed as a Translation Studio follow-up to Reader v3H.25. The headline used 
 - [x] Save one translation and remove its matching failure in one transaction. Reopen the cache and confirm the result is active, current and absent from Failed translations. All 249 pre-existing translation rows in the affected workspace and all 553 recording checksums matched the pre-repair state.
 
 The Reader stayed running on port 8080. These counts refer to the repair, which took place after the original v3H.25 activation snapshot.
+
+## v3H.28
+
+Completed on 1 January 2027 (Sydney). This release applies to the standalone Translation Studio. The Reader retains its v3H.26 version label.
+
+### Verification checklist
+
+- [x] Run the isolated Studio suite before local inference. All 228 tests passed, including 11 new cases covering valid equivalents, incorrect scales and ranks, swapped units, missing terminology and bounded recovery.
+- [x] Verify the five supplied examples with local Qwen3-8B. Four passed on the first attempt. The Sydney excerpt omitted the destination twice. On the third attempt the retry used the approved glossary translation in the input for that field and validated the assembled result against the original English.
+- [x] Back up the previous Studio source, restart only the loopback service on port 8881, and confirm readiness and matching source files after the retries.
+- [x] Retry only the five matching entries in the production Reader. The affected account went from five unresolved translations to zero. Refresh confirmed the empty list. No successful translations or recordings were selected for regeneration.
+
+| Example | Local verification |
+|---|---|
+| Snopes, scaled count | 26K became 26,000 and retained the “more than” qualifier. |
+| Snopes, wedding | 首次 expressed the first occurrence and the 30-year interval remained intact. |
+| Sydney Morning Herald, destination | The recovered excerpt included 悉尼 and 14,000 kilometres. The headline preserved 40 kilograms. |
+| Visual Capitalist, apartment | 90 m² and 969 ft² retained their respective units. The translation preserved 13.4 and 36.6 years. |
+| Financial Times, ranking | The validator accepted 第四 before a closing parenthesis and preserved 2026 in the title. |
+
+The [companion patch](translation-studio-3H28.patch) contains the four Studio source changes and the synthetic regression tests. It was applied to a temporary copy of the pre-update source and compared with the installed files. For a separate installation, run `git apply --check` with the patch path from the matching Studio directory before applying once. The Reader image does not install this patch. No database migration is required.

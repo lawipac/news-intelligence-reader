@@ -1,0 +1,131 @@
+--- a/quality.py
++++ b/quality.py
+@@ -60,7 +60,7 @@
+ SCALED_COUNT = re.compile(
+     r"(?<![\w.])(\d+(?:,\d{3})*(?:\.\d+)?)([kKM])"
+     r"(?=\s+(?i:Canadians|Americans|Australians|Britons|people|patients|workers|"
+-    r"voters|residents|users|jobs|deaths|cases|homes|children|students|visitors|"
++    r"bombs|missiles|drones|votes|tickets|vehicles|orders|meals|downloads|subscribers|voters|residents|users|jobs|deaths|cases|homes|children|students|visitors|"
+     r"(?:orbital\s+)?data\s+cent(?:ers|res))\b)"
+ )
+ 
+--- a/quantities.py
++++ b/quantities.py
+@@ -160,7 +160,43 @@
+     )
+ 
+ 
++# Compare dimensions before Unicode normalization turns exponents into counts.
++AREA_UNITS = {
++    "m²": ("平方米", "平米"), "ft²": ("平方英尺", "平方呎"),
++    "km²": ("平方千米", "平方公里"), "m³": ("立方米",),
++    "ft³": ("立方英尺",), "cm²": ("平方厘米",), "cm³": ("立方厘米",),
++}
++
++
++def dimensions(s):
++    from collections import Counter
++    from decimal import Decimal
++
++    seen = Counter()
++    def capture(m):
++        seen[(Decimal(m[1].replace(",", "")), aliases[m[2]])] += 1
++        return " "
++
++    aliases = {a: u for u, names in AREA_UNITS.items() for a in (u, *names)}
++    units = "|".join(aliases)
++    stripped = re.sub(rf"(?<![\d.,])({DIGITS})\s*({units})(?![A-Za-z0-9²³])", capture, s)
++    return stripped, seen
++
++
+ def paired(source, text):
++    if any(unit in source for unit in AREA_UNITS):
++        source, original = dimensions(source)
++        text, translated = dimensions(text)
++        if original != translated:
++            return None
++    if re.search(r"\b\d+(?:st|nd|rd|th)\b", source, re.I):
++        text = re.sub(
++            r"第([一二三四五六七八九十]+)(?![零一二三四五六七八九十百千万亿点\d])",
++            lambda m: "第" + ZH.get(m[1], m[1]), text,
++        )
++        if re.search(r"\b1st\b", source, re.I):
++            text = re.sub(r"首(?=[场次届位个例宗家枚部])", "第1", text)
++
+     if re.search(r"\ba (?:\w+ ){0,2}year\b", source, re.IGNORECASE):
+         text = text.replace("的一年", "的年")
+     # Handle explicit scores such as 45分（满分100分）without accepting a missing maximum.
+--- a/recovery.py
++++ b/recovery.py
+@@ -100,6 +100,24 @@
+                     result[key] = infer(m, isolated, guidance, strict=True)[key]
+                     attempts += 1
+             problems = issues(original, result, terms)
++        if problems and all(p.startswith("Check glossary term ") for p in problems):
++            from quality import applicable
++
++            for i, key in enumerate(("title", "excerpt")):
++                required = applicable([original[i]], terms)
++                if any("Check glossary term " + k in problems for k in required):
++                    # Anchor required names in the input, never append them to output.
++                    names = "|".join(map(re.escape, sorted(required, key=len, reverse=True)))
++                    translations = {k.casefold(): v for k, v in required.items()}
++                    anchored = re.sub(
++                        rf"(?<![A-Za-z])(?:{names})(?![A-Za-z])",
++                        lambda m: translations.get(m[0].casefold(), m[0]),
++                        pair[i], flags=re.I,
++                    )
++                    field = [anchored, anchored] if i == 0 else ["News", anchored]
++                    result[key] = infer(m, field, required, strict=True)[key]
++                    attempts += 1
++                    problems = issues(original, result, terms)
+         if problems:
+             raise ValueError(", ".join(problems))
+     return dict(result, attempts=attempts, policy="3D.13")
+--- a/studio.py
++++ b/studio.py
+@@ -77,6 +77,9 @@
+     if re.search(r'\b(upset|champions|council|closure)\b',' '.join(pair),re.I):
+         context+='体育标题中注意胜负关系，不推测教练所属球队；市政报道要明确被关闭的设施。'
+     if strict:
++        for field, value in zip(("title", "excerpt"), pair):
++            for term, required in applicable([value], terms).items():
++                context += f"{field}中的{term}必须译为{required}，不可省略或改用别称。"
+         context+='标题也必须翻译。保留缩写和专有名词，栏目名及各期刊号翻译成中文，如 weekly briefing 译作每周简报，Edition 译作期。'
+         for name,field in zip(('title','excerpt'),pair):
+             values=re.findall(r'\d+(?:[.,]\d+)*',field)
+--- /dev/null
++++ b/test_v328.py
+@@ -0,0 +1,32 @@
++import pytest
++from quality import numeric_match
++from recovery import recover
++
++
++@pytest.mark.parametrize("src,good,bad", [
++    ("26K bombs", "2.6万枚炸弹", "26枚炸弹"),
++    ("1.5M tickets", "150万张票", "1.5万张票"),
++    ("1st concert in 30 years", "30年来首场音乐会", "30年来第二场音乐会"),
++    ("1st contest", "第一场比赛", "第三场比赛"),
++    ("4th in ranking", "（排名第四）", "（排名第五）"),
++    ("21st in ranking", "排名第二十一。", "排名第二十。"),
++    ("90 m² (969 ft²)", "90平方米（969平方英尺）", "969平方米（90平方英尺）"),
++    ("12.5m³", "12.5立方米", "12.5平方米"),
++    ("5 km²", "5平方公里", "5公里"),
++    ("4K video", "4K视频", "4000视频"),
++])
++def test_units(src, good, bad):
++    assert numeric_match(src, good)
++    assert not numeric_match(src, bad)
++
++
++def test_targeted_glossary():
++    calls = []
++    def infer(m, pair, terms, strict):
++        calls.append(pair)
++        return dict(title="新闻", excerpt="悉尼" if strict and pair[0]=="News" else "雪梨")
++    result = recover(infer, 1, ["Brief", "Sydney"], {"Sydney":"悉尼"})
++    assert result["excerpt"] == "悉尼" and len(calls) == 3
++    assert calls[-1] == ["News", "悉尼"]
++    with pytest.raises(ValueError, match="glossary"):
++        recover(lambda *a,**kw: dict(title="新闻", excerpt="雪梨"), 1, ["Brief","Sydney"], {"Sydney":"悉尼"})

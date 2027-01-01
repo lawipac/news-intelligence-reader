@@ -40,6 +40,12 @@ The [deployment directory](deploy/README.md) contains the Reader image build, Co
 
 ## Phase 3H completed · Reader v3H.26 and Mandarin Voice Studio v3H.21
 
+### v3H.28 · Translation Studio completed
+
+- [x] Validate scaled counts, ordinal numbers, punctuation and area or volume units. Retry missing glossary terms in the affected field.
+- [x] Pass 228 mocked tests, verify five supplied examples with local Qwen3-8B and restart Translation Studio on port 8881.
+- [x] Resolve all five reported failures in the affected account. See [translation verification and regression tests](docs/TRANSLATION_REVIEW.md#v3h28).
+
 ### v3H.26 achievements and checklist
 
 - [x] Activate the per-account **Meaningless** category on port 8080 for all users. Skip translation and all narration for empty feed stubs.
