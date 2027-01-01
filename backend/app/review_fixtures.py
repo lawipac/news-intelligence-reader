@@ -182,6 +182,7 @@ def mock_voice(request):
             json={
                 "voices": {
                     "ko": ["zm_yunyang"],
+                    "default": ["ZH"],
                     "17": ["Serena"],
                     "06": ["Serena"],
                 },

@@ -441,10 +441,15 @@ defineExpose({
               :disabled="!zhSystem?.ready"
               @change="
                 prefs.zh_voice =
-                  prefs.zh_provider === 'ko' ? 'zm_yunyang' : 'Serena';
+                  prefs.zh_provider === 'default'
+                    ? 'ZH'
+                    : prefs.zh_provider === 'ko'
+                      ? 'zm_yunyang'
+                      : 'Serena';
                 prefs.zh_speed = 1;
               "
             >
+              <option value="default">MeloTTS · Yunyang fallback</option>
               <option value="ko">Kokoro</option>
               <option value="17">Qwen 1.7B</option>
               <option value="06">Qwen 0.6B</option>
@@ -465,7 +470,7 @@ defineExpose({
               </option>
             </select></label
           >
-          <p class="meta" v-if="prefs.zh_provider !== 'ko'">
+          <p class="meta" v-if="!['ko', 'default'].includes(prefs.zh_provider)">
             Experimental · Slower than real time
           </p>
           <label v-else

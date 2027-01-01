@@ -15,12 +15,12 @@ import wave
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Preferences(BaseModel, extra="forbid"):
-    zh_provider: Literal["ko", "17", "06"] = "ko"
-    zh_voice: str = Field(default="zm_yunyang", max_length=40)
+    zh_provider: Literal["default", "ko", "17", "06"] = "default"
+    zh_voice: str = Field(default="ZH", max_length=40)
     zh_speed: float = Field(default=1, ge=0.75, le=1.25)
     zh_normalize: bool = True
     gap_ms: int = Field(1200, ge=0, le=10000)
@@ -35,6 +35,18 @@ class Preferences(BaseModel, extra="forbid"):
     headline: bool = False
     gb: int = Field(10, ge=1, le=100)
     lookahead: int = Field(5, ge=1, le=20)
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_voice(cls, data):
+        if isinstance(data, dict):
+            if "zh_provider" not in data and str(data.get("zh_voice", "")).startswith(
+                ("zm_", "zf_")
+            ):
+                return {**data, "zh_provider": "ko"}
+            if data.get("zh_provider") == "ko" and "zh_voice" not in data:
+                return {**data, "zh_voice": "zm_yunyang"}
+        return data
 
 
 def digest(data):
@@ -129,6 +141,14 @@ class Cache:
         row = self.db.execute("SELECT value FROM prefs WHERE id=1").fetchone()
         prefs = json.loads(row[0]) if row else {}
         prefs.pop("days", None)
+        # Old clients persisted the default pair even on English-only edits.
+        # Resolve that legacy default in memory. A later explicit selection sticks.
+        if (
+            not self.db.execute("SELECT 1 FROM prefs WHERE id=2").fetchone()
+            and prefs.get("zh_provider", "ko") == "ko"
+            and prefs.get("zh_voice", "zm_yunyang") == "zm_yunyang"
+        ):
+            prefs.update(zh_provider="default", zh_voice="ZH")
         self.p = Preferences(**prefs)
         self.checked = {}
         self.lock = threading.Lock()
@@ -145,9 +165,21 @@ class Cache:
             self.prune()
 
     def save(self, p):
+        # Keep row 1 readable by the previous release during rollback.
+        default = p.zh_provider == "default"
+        stored = (
+            p.model_copy(update={"zh_provider": "ko", "zh_voice": "zm_yunyang"})
+            if default
+            else p
+        )
         with self.db:
+            if default:
+                self.db.execute("DELETE FROM prefs WHERE id=2")
+            else:
+                self.db.execute("INSERT OR REPLACE INTO prefs VALUES(2, 'manual')")
             self.db.execute(
-                "INSERT OR REPLACE INTO prefs VALUES(1,?)", (p.model_dump_json(),)
+                "INSERT OR REPLACE INTO prefs VALUES(1,?)",
+                (stored.model_dump_json(),),
             )
         self.p = p
         self.prune()

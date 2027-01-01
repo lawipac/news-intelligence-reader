@@ -50,6 +50,7 @@ def test_report_and_integrity(bilingual):
     before = hashes()
     assert len(before) == 4
     a.cache.p.voice = "bm_daniel"
+    a.cache.p.zh_provider = "ko"
     a.cache.p.zh_voice = "zf_xiaoyi"
     a.cache.p.speed = 0.9
     n = len(calls)

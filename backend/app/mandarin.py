@@ -23,6 +23,10 @@ QWEN = ["Serena", "Vivian", "Uncle_Fu"]
 
 
 def validate(p):
+    if p.zh_provider == "default":
+        if p.zh_voice != "ZH":
+            raise HTTPException(422, "Choose the Melo Mandarin voice")
+        return
     if p.zh_voice not in (KO if p.zh_provider == "ko" else QWEN) or (
         p.zh_provider != "ko" and p.zh_speed != 1
     ):
@@ -100,7 +104,7 @@ def briefing(i, state, p):
         if not text.endswith(("。", "？", "！", "…")):
             text += "。"
         # Studio's Kokoro renderer joins double-dash phrases with 350 ms of quiet.
-        if p.zh_provider == "ko":
+        if p.zh_provider in ("ko", "default"):
             text += "——"
         text += excerpt
     return key, payload(p, text), not excerpt

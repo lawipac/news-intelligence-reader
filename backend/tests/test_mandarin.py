@@ -227,3 +227,25 @@ def test_persistent_mandarin_requires_dev_and_verified_session(monkeypatch):
     dev.account_id = 4
     assert not m.mandarin_enabled()
     asyncio.run(dev.close())
+
+
+def test_melo_default_and_explicit_yunyang(tmp_path):
+    c = Cache(tmp_path, keep_active=True)
+    assert c.p.zh_provider == "default" and c.p.zh_voice == "ZH"
+    with c.db:
+        c.db.execute(
+            "INSERT INTO prefs VALUES(1,?)",
+            (Preferences(zh_provider="ko", voice="bm_daniel").model_dump_json(),),
+        )
+    c.db.close()
+    c = Cache(tmp_path, keep_active=True)
+    assert c.p.zh_provider == "default" and c.p.voice == "bm_daniel"
+    c.save(Preferences(zh_provider="ko"))
+    c.db.close()
+    c = Cache(tmp_path, keep_active=True)
+    assert c.p.zh_provider == "ko" and c.p.zh_voice == "zm_yunyang"
+    c.save(Preferences())
+    c.db.close()
+    c = Cache(tmp_path, keep_active=True)
+    assert c.p.zh_provider == "default" and c.p.voice == "bf_alice"
+    c.db.close()

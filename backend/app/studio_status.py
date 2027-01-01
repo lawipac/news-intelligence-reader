@@ -69,8 +69,8 @@ async def probe(name, audio, translations):
             elif name == "English" and available:
                 result["model"] = "Kokoro"
             elif name == "Mandarin" and available:
-                result["model"] = (
-                    "Kokoro" if audio.cache.p.zh_provider == "ko" else "Qwen3-TTS"
+                result["model"] = {"ko": "Kokoro", "default": "MeloTTS"}.get(
+                    audio.cache.p.zh_provider, "Qwen3-TTS"
                 )
             if device in ("cpu", "cuda"):
                 result["device"] = device.upper()
