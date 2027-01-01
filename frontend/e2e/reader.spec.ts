@@ -46,10 +46,14 @@ for (const width of [1366, 360])
     await toggle.check();
     if (width < 760) await page.getByLabel("Navigation").click();
     const top = articles.first();
+    const remaining = page.locator("h1 .remaining-unread");
+    await expect(remaining).toContainText("40 unread remaining");
     await top.getByLabel("Mark as read (M)").click();
     await expect(page).toHaveTitle(/^\(39\)/);
+    await expect(remaining).toContainText("39 unread remaining");
     await top.getByLabel("Mark as unread (M)").click();
     await expect(page).toHaveTitle(/^\(40\)/);
+    await expect(remaining).toContainText("40 unread remaining");
     await page.getByText("Load more").click();
     await expect(articles).toHaveCount(40);
     const heading = articles.last().locator("h2 button");

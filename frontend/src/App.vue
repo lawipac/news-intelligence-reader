@@ -1318,7 +1318,16 @@ onUnmounted(() => {
         <h1 v-if="search" class="min-w-0 truncate" :title="search">
           Search · {{ search }}
         </h1>
-        <h1 v-else>{{ feed?.title || category?.title || view.name }}</h1>
+        <h1 v-else>
+          {{ feed?.title || category?.title || view.name
+          }}<sup
+            v-if="view.id === 'unread' && !feed && !category && counts?.unread != null"
+            class="remaining-unread"
+            aria-live="polite"
+            aria-atomic="true"
+            >{{ counts.unread }}<span class="sr-only"> unread remaining</span></sup
+          >
+        </h1>
         <div v-if="audio" class="play-menu ml-auto">
           <button
             aria-label="Play All"
@@ -1326,21 +1335,25 @@ onUnmounted(() => {
             :disabled="blocked || audio.collecting || !entries.length"
             @click="audio.all()"
           >
-            <Play /> Play All</button
-          ><select
-            class="mode-picker"
-            aria-label="Listening mode"
-            v-if="mandarin"
-            v-model="audio.listeningMode"
-          >
-            <option
-              v-for="(label, value) in audio.modes"
-              :key="value"
-              :value="value"
+            <Play /> Play All
+          </button>
+          <label v-if="mandarin" class="mode-picker">
+            <Languages aria-hidden="true" /><ChevronDown aria-hidden="true" />
+            <select
+              aria-label="Listening mode"
+              :title="'Listening mode: ' + audio.modes[audio.listeningMode]"
+              v-model="audio.listeningMode"
             >
-              {{ label }}
-            </option></select
-          ><button
+              <option
+                v-for="(label, value) in audio.modes"
+                :key="value"
+                :value="value"
+              >
+                {{ label }}
+              </option>
+            </select>
+          </label>
+          <button
             :disabled="blocked"
             @click="audio.manager()"
             :title="mandarin ? 'Prepare bilingual articles' : ''"

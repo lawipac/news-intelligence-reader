@@ -11,6 +11,8 @@ test("bilingual queue keeps one article, switches language and restores position
   if (await page.getByText("Discard", { exact: true }).isVisible())
     await page.getByText("Discard", { exact: true }).click();
   await mode.selectOption("en-zh");
+  await expect(mode).toHaveAttribute("title", "Listening mode: English → 中文");
+  await expect(page.locator(".mode-picker svg")).toHaveCount(2);
   await page.locator("article .voice-action").first().click();
   const lang = page.locator(".language-tag");
   await expect(lang).toHaveText("EN");
