@@ -38,7 +38,15 @@ Package 1.0.1 adds the network-specific installation guide and separate review, 
 
 The [deployment directory](deploy/README.md) contains the Reader image build, Compose project, [installation steps](deploy/INSTALL.md), private Traefik examples, [migration](deploy/MIGRATION.md), backup and rollback tools. The v3H.26 accounts build runs in one container. Miniflux, PostgreSQL and all Studio processes remain separate. See the [verification record](deploy/VERIFICATION.md) for coverage and operational follow-up. Generated release files are local and excluded from Git.
 
-## Phase 3H completed · Reader v3H.26 and Mandarin Voice Studio v3H.21
+## Phase 3H completed · Reader v3H.26 and Mandarin Voice Studio v3H.30.10
+
+### 3H.29 and 3H.30 achievements and checklist
+
+- [x] **3H.29** Compare 120 synthetic recordings across four approaches. Benchmark native MeloTTS-Chinese on CPU and GPU and record 29 saved preferences.
+- [x] **3H.30** Complete the 30-passage follow-up. Melo won 15 of 18 decisive votes. English letter names won all four API and GPU comparisons.
+- [x] **3H.30.9–10** Verify read-only dev playback and deploy Melo with whole-briefing Yunyang fallback in `7e5c117`. Preserve Alice UK and existing recordings.
+
+See [listening results, benchmarks and production verification](docs/MANDARIN_VOICE.md#3h29-and-3h30--completed).
 
 ### v3H.28 · Translation Studio completed
 

@@ -1,4 +1,59 @@
-# Phase 3C · Mandarin Voice Studio acceptance
+# Mandarin Voice Studio
+
+## 3H.29 and 3H.30 · completed
+
+The Reader integration shipped in `7e5c117` with standalone Mandarin Voice Studio **3H.30.10** on port 8882. MeloTTS-Chinese narrates each new Mandarin briefing. If synthesis fails, Studio retries the entire briefing once with Kokoro Yunyang. An explicit manual voice stays pinned. The content-based selector remains experimental and is off by default.
+
+### Listening results
+
+One listener reviewed the same 30 synthetic passages in two rounds. The first round recorded 29 preferences. Passage 26 was unrated. In 3H.29, A was Yunyang, B native Melo, C Melo with technical normalization and D Melo with an adapted dictionary. In 3H.30, both engines used a revised shared dictionary. The table counts first choices. Each category had five passages.
+
+| Category | 3H.29 A / B / C / D | Tie / neither / unrated | 3H.30 Yunyang / Melo | Tie / neither |
+|---|---:|---:|---:|---:|
+| Mandarin | 1 / 0 / 0 / 0 | 4 / 0 / 0 | 0 / 2 | 3 / 0 |
+| Brands | 3 / 1 / 0 / 0 | 1 / 0 / 0 | 1 / 3 | 1 / 0 |
+| Acronyms | 1 / 0 / 0 / 2 | 0 / 2 / 0 | 1 / 1 | 2 / 1 |
+| Technical products | 1 / 0 / 0 / 4 | 0 / 0 / 0 | 0 / 3 | 2 / 0 |
+| Finance | 1 / 0 / 0 / 4 | 0 / 0 / 0 | 0 / 2 | 3 / 0 |
+| Long passages | 2 / 0 / 1 / 1 | 0 / 0 / 1 | 1 / 4 | 0 / 0 |
+| **Total** | **9 / 1 / 1 / 11** | **5 / 2 / 1** | **3 / 15** | **11 / 1** |
+
+- **3H.29** produced 120 level-matched clips. Melo variants won 13 of 22 decisive votes (59.1%). Some variants used identical input, so individual wins cannot establish the effect of a particular rule.
+- **3H.30** produced 90 new clips and retained 60 earlier controls. On the 18 decisive choices, always selecting Melo matched 15 (83.3%), automatic routing matched 10 (55.6%) and always selecting Yunyang matched 3 (16.7%). Including ties as acceptable gives 26, 21 and 14 out of 30 respectively. The automatic figure measures agreement with the preferred engine. The two rounds used different choices and dictionaries.
+- **3H.30.8A–B** followed up on the one remaining rejection, sample 12. Samples 11 and 13 had moved from neither to tie. Across sample 12, API alone, GPU alone and a mixed briefing, English letter names won **4/4**. The review used 13 new clips and one original. Normalized speech uses `ay pee eye` for API and `gee pee you` for GPU, including GPU 使用率. Display text stays unchanged.
+
+### Performance benchmarks
+
+Each row covers 30 warm synthetic runs. Speed is total audio duration divided by total generation time. GPU runs used an RTX 5070. The native Melo CPU run used six threads on a Core Ultra 9 285K.
+
+| Round and mode | Median ms | P95 ms | Speed |
+|---|---:|---:|---:|
+| 3H.29 A · Yunyang GPU | 85 | 270 | 74.1× |
+| 3H.29 B · native Melo GPU | 146 | 357 | 44.1× |
+| 3H.29 C · technical Melo GPU | 126 | 337 | 51.5× |
+| 3H.29 D · dictionary Melo GPU | 128 | 348 | 51.8× |
+| 3H.29 B · native Melo CPU | 1,435 | 3,934 | 4.3× |
+| 3H.30 Yunyang GPU | 94 | 305 | 62.0× |
+| 3H.30 Melo GPU | 149 | 371 | 45.7× |
+| 3H.30 automatic GPU | 136 | 350 | 55.2× |
+
+3H.29 Melo timing excluded WAV writes. Yunyang included worker communication and temporary file handling. 3H.30 measured the isolated Studio API through 24 kHz WAV delivery. Cold first calls took 4.75 s for Yunyang and 6.92 s for Melo. These measurements do not predict concurrent production latency.
+
+### Verification and release checklist
+
+- [x] **3H.29** Pass six mocked tests before inference, verify all 120 files over HTTP and check browser playback and rating persistence.
+- [x] **3H.30.1–8B** Pass 47 mocked checks before the final routing comparison and 57 before the pronunciation follow-up. Exercise real Yunyang synthesis with a simulated Melo outage and verify the primary recovers.
+- [x] **3H.30.9** Pass 65 Studio and 70 Reader tests before live read-only verification. Verify Qwen translation, English then Mandarin browser playback, cache hits, force regeneration in temporary storage and fallback on the dev library. All 402 entries retained their read and starred states (28 read, 12 starred). No title or excerpt contained standalone API or GPU, so sample 12 supplied that check.
+- [x] **3H.30.10** Pass 65 staged Studio tests, 62 targeted Reader tests and 14 frontend tests. Activate 66 dictionary rules, verify the private bridge and generate a seven-second synthetic Mandarin briefing from the deployed container. Confirm the public bundle, both Git remotes, all four dependency checks and the five-minute deployment observation window.
+- [x] Verify all 49 Studio recording hashes and the unchanged path, size and modification-time inventory of 3,031 VPS WAV files. English remains Alice UK. Existing audio changes only on explicit regeneration.
+
+### Operation
+
+Use **Audio settings → Mandarin → MeloTTS · Yunyang fallback**. The old format stored the same pair for default and explicitly selected Yunyang. Both resolve to Melo on upgrade. Select **Kokoro → zm_yunyang** and save once to pin Yunyang again. Other saved voices remain selectable. The previous Reader can read the legacy preference row on rollback.
+
+The standalone Studio uses the local Melo environment and weights in the sibling `melotts-evaluation` directory. Keep those files and the loopback Studio listeners on 8880–8882 for the production bridge. The audition servers on 8900–8902 were temporary and have been stopped. To preview a dictionary draft on 8882 use **Preview with Melo · Yunyang fallback**. The older instructions below describe historical releases.
+
+## Phase 3C · Mandarin Voice Studio acceptance
 
 Phase 3C closed with owner approval after listening to Kokoro `zm_yunyang`. This is a development selection. The optional 40-pair comparison was not completed and no numerical listening score was assigned.
 

@@ -61,7 +61,7 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | Alice UK | Default English narration and dev library regeneration | Completed. Verified 113 English recordings with bf_alice. |
 | Sterling pronunciation | [Standalone Kokoro rules and tests](kokoro-sterling.patch) | Completed. Verified the regenerated £30bn headline by listening. |
 | Playback completion | Automatically mark fully played articles read in interactive mode | Completed and activated on port 8080. Verified completion with synthetic playback and checked deployed assets. No live test writes. |
-| 3H | [Subscription and account management](MANAGEMENT_REVIEW.md#permanent-activation) and [Mandarin pronunciation](MANDARIN_VOICE.md#pronunciation-benchmarks) | Reader complete through 3H.26. Translation Studio v3H.28 complete. Reader v3H.26 runs on 8080 for authenticated Miniflux users. Studio v3H.21 on 8882 adds length checks and the approved Yunyang dictionary after local listening trials. |
+| 3H | [Subscription and account management](MANAGEMENT_REVIEW.md#permanent-activation) and [Mandarin narration](MANDARIN_VOICE.md#3h29-and-3h30--completed) | Complete through 3H.30. Reader v3H.26, Translation Studio v3H.28 and Mandarin Voice Studio v3H.30.10. |
 | 3H.22 | [Continuous playback and viewport tracking](LISTENING.md#v3h22-playback-review) | Completed. Passed 500 synthetic articles and the live dev pagination check. Restored the original states and [activated on 8080](LISTENING.md#v3h22-live-verification-and-activation). |
 | 3H.23 | [Continuous queues, Mandarin pause and failed translations](RELEASES_3H23_25.md#v3h23) | Complete. Verified 517 consecutive synthetic articles and activated for all accounts. |
 | 3H.24 | [Glass audio bar](RELEASES_3H23_25.md#v3h24) | Complete. Verified the default, preview, cancel, save and reload. |
@@ -69,6 +69,8 @@ Phase 1B.2B is complete. See the [completion checklist](../README.md#phase-1b2b-
 | 3H.26 | [Meaningless articles and translation reliability](RELEASES_3H26_27.md) | Complete. Activated for all accounts. Verified two stubs and preserved unrelated Reader data. |
 | 3H.27 | [Permanent removal and manual maintenance](RELEASES_3H26_27.md#manual-maintenance) | Blocked by Miniflux 2.3.5 REST. Compatibility review complete. No upstream delete control released. |
 | 3H.28 | [Translation validation and glossary recovery](TRANSLATION_REVIEW.md#v3h28) | Complete. Activated on port 8881. All five selected live retries succeeded and the refreshed failure list was empty. |
+| 3H.29 | [MeloTTS audition](MANDARIN_VOICE.md#listening-results) | Complete. Four variants, 120 recordings and [CPU/GPU benchmarks](MANDARIN_VOICE.md#performance-benchmarks). |
+| 3H.30 | [Mandarin default and fallback](MANDARIN_VOICE.md#verification-and-release-checklist) | Complete. MeloTTS primary, Yunyang fallback and approved API/GPU letter names deployed with Reader revision `7e5c117`. |
 | 3I.1–3I.11 | [Container packaging and private networking](../deploy/README.md) | Linux AMD64 review kit for v3H.26. [Verification and limitations](../deploy/VERIFICATION.md). |
 | 3I.12A | Network-specific deployment kit and installation guide | Complete offline. Three Miniflux binding configurations passed synthetic Compose checks. |
 | 3I.12B–C | Studio bridge and controlled connectivity | Windows bridge and task configured. VPS reached all three endpoints. Authenticated inference and reboot test pending. |
