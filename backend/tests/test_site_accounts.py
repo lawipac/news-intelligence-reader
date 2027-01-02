@@ -33,9 +33,12 @@ async def test_site_accounts(tmp_path, monkeypatch, container):
         i: {"id": i, "username": n, "is_admin": i == 42, "private": "omit"}
         for i, n in [(42, "owner"), (58, "member"), (61, "guest")]
     }
+    users[73] = {"id": 73, "username": "Reader-Provisioner", "is_admin": True}
     keys = {}
+    calls = []
 
     def mock(r):
+        calls.append(r.url.path)
         if "authorization" in r.headers:
             pair = base64.b64decode(r.headers["authorization"].split()[1]).decode()
             uid = next(
@@ -123,6 +126,16 @@ async def test_site_accounts(tmp_path, monkeypatch, container):
             "synthetic": False,
             "version": "3H.26",
         }
+        before = len(calls)
+        for name in (
+            "reader-provisioner",
+            "Reader-Provisioner",
+            " READER-PROVISIONER ",
+        ):
+            blocked = await login(b, name)
+            assert blocked.status_code == 401 and "set-cookie" not in blocked.headers
+        assert len(calls) == before
+        assert app.state.registry.row(73) is None
         assert (await login(b, "member", "wrong")).status_code == 401
         assert not keys
         results = await asyncio.gather(login(b, "member"), login(other, "member"))
@@ -177,6 +190,14 @@ async def test_site_accounts(tmp_path, monkeypatch, container):
             assert (await a.get("/api/ready")).status_code == 503
             key.write_bytes(saved)
         directory = await a.get("/api/manage/users")
+        assert "reader-provisioner" not in directory.text.lower()
+        for action in ("access", "sessions"):
+            denied = await a.post(
+                f"/api/manage/account/{action}",
+                json={"target": 73, "current": "sample", "enabled": True},
+            )
+            assert denied.status_code == 403
+        assert 73 not in keys
         assert len(directory.json()) == 3 and "private" not in directory.text
         assert all(u["enabled"] for u in directory.json())
         assert (await b.get("/api/entries")).is_success
@@ -209,6 +230,19 @@ async def test_site_accounts(tmp_path, monkeypatch, container):
         assert (await login(b, "guest")).json()["workspace"] != workspace
         users[42]["is_admin"] = False
         assert (await a.get("/api/manage/users")).status_code == 403
+
+
+def test_reserved_miniflux_identity():
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as denied:
+        SiteAccounts.check_identity(
+            {"id": 73, "username": "READER-PROVISIONER", "is_admin": True}
+        )
+    assert denied.value.status_code == 401
+    for name in ("reader-provisioner@lawipac.com", "reader-provisioner2"):
+        user = {"id": 74, "username": name, "is_admin": False}
+        assert SiteAccounts.check_identity(user) == user
 
 
 def test_audio_bar_opacity_preference():

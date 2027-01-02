@@ -9,6 +9,10 @@ from .staged_management import ManagedAccounts
 from .subscriptions import require
 
 
+def reserved(username):
+    return username.strip().casefold() == "reader-provisioner"
+
+
 class SiteAccess:
     """Default allow after authentication, with durable per-ID Reader suspensions."""
 
@@ -27,7 +31,12 @@ class SiteAccess:
 
 class SiteAccounts(ManagedAccounts):
     site = True
-    check_identity = staticmethod(identity)
+
+    @staticmethod
+    def check_identity(value):
+        user = identity(value)
+        require(not reserved(user["username"]), "Sign in required", 401)
+        return user
 
     def __init__(self, root, secret_root, transport=None):
         super().__init__(root, secret_root, transport)
@@ -43,7 +52,7 @@ class SiteAccounts(ManagedAccounts):
 
     async def authenticate(self, data):
         # Resolve the authenticated ID before serializing key recovery for that ID.
-        if ":" in data.username:
+        if ":" in data.username or reserved(data.username):
             raise HTTPException(401, "Sign in required")
         user = await asyncio.to_thread(self.call, "me", (data.username, data.password))
         return await self.locked(user["id"], self.login_verified, data, user)
@@ -59,4 +68,4 @@ class SiteAccounts(ManagedAccounts):
             "Administrator required",
             403,
         )
-        return users
+        return [u for u in users if not reserved(u["username"])]
