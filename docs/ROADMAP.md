@@ -1,10 +1,10 @@
 # Roadmap and stage gates
 
-## Phase 3K · [Restricted registration](REGISTRATION.md)
+## Phase 3K completed · [Restricted registration](REGISTRATION.md)
 
 - [x] 3K.1–3K.5 · Offline Miniflux source review, domain checks, OTP storage, throttling and mocked SMTP.
 - [x] 3K.6–3K.11 · Signup, verified standard accounts, starter snapshots, admin controls and recovery with synthetic fixtures.
-- [x] 3K.12 · Offline packaging checks and two-hour endurance run passed with 468 accounts on the final build. Container execution remains unverified.
+- [x] 3K.12 · Offline packaging checks and two-hour endurance run passed with 468 accounts on the final build.
 - [x] 3K.13 · Owner approved the loopback interface and workflow.
 - [x] 3K.14 · Controlled SMTP delivery and isolated OTP verification passed. No account created.
 - [x] 3K.15A.1 · All 19 starter feeds validated offline. 398 tests passed, including mocked partial import recovery.
@@ -13,7 +13,8 @@
 - [x] 3K.15F · Private live trial verified email delivery, OTP consumption, a standard account, automatic login and all 19 feed mappings. Trial closed.
 - [x] 3K.15G · v3K.15 initial refresh and welcome workflow verified with mocks and isolated browser tests.
 - [x] 3K.15H · Private trial verified one refresh, 19 subscriptions and 30 visible articles within 845 ms of completing signup.
-- [x] 3K.16 · Exact-domain registration mode, administrator closure and audio bar save recovery. Production activation requires the site override.
+- [x] 3K.16 · Activated exact-domain registration and audio bar save recovery in v3K.16. Verified administrator controls offline and public domain enforcement through both ingress routes.
+- [x] Production acceptance · [Run 24](../deploy/VERIFICATION.md#phase-3k-production-verification) passed automatic deployment and observation. Existing accounts, credentials and recordings were retained.
 
 Phase 1B.3A through 1B.3F are complete. See the [completion checklist](../README.md#phase-1b3-completion-checklist) and [live results](MINIFLUX_API.md#phase-1b3-live-verification). Phase 2C.1-2C.6 are complete. [Local Kokoro audio](AUDIO.md) is enabled for verified dev ID 3. [Phase 2D.1–2D.7](../README.md#phase-2d-achievements-and-checklist) are complete. [Phase 2E.1–2E.9](PREPARATION.md) is complete. Live preparation is restricted to verified dev ID 3. [Phase 2 is complete through 2F.9](../README.md#phase-2-achievements-and-checklist). [Standalone Phase 3A](../README.md#phase-3a-translation-studio) is complete through 3A.8. [Phase 3B](TRANSLATION_REVIEW.md) is complete through 3B.10 for verified dev ID 3. [Standalone Mandarin Voice Studio](MANDARIN_VOICE.md) is complete through 3C.9. [Phase 3D](BILINGUAL_PLAYBACK.md) is complete through 3D.13 for verified dev ID 3.
 

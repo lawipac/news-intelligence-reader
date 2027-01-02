@@ -1,4 +1,15 @@
-# Phase 3I completed · Deployment verification
+# Deployment verification
+
+## Phase 3K production verification
+
+On 2 January 2027 (Sydney), Gitea Actions run 24 built Reader v3K.16 from `7ac4a792d8642a54807ca356f5da96a41c313a0a`. Both Git remotes matched. The signing service and the running container agreed on image digest `sha256:31eab804a71a624a61f10310ec96ff623f6480051ef2b2e57df3aa15d8d1ede5`.
+
+- The agent deferred twice while the Reader was busy. Once idle, it backed up the stopped Reader, replaced the container and completed the five-minute observation with zero unexpected restarts.
+- The Reader, Miniflux, English Voice Studio, Translation Studio and Mandarin Voice Studio passed health checks. Automatic updates remained enabled.
+- Both Traefik paths returned HTTP 200 for health and HTTP 403 for an ineligible address. The public browser displayed `v3K.16 · 7ac4a79`. [Registration checks](../docs/REGISTRATION.md#live-verification) distinguish the private signup trials from public enforcement checks.
+- The SQLite integrity check passed. All seven Miniflux accounts remained. All three existing Reader records matched except for the routine `checked` timestamp. Six credential files and 3,581 WAV recordings matched the stopped-service backup byte for byte.
+
+## Phase 3I completed · Deployment verification
 
 ## Live verification · 30 December 2026 (Sydney)
 

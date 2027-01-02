@@ -1,12 +1,21 @@
 # News Intelligence Reader
 
-**Web Reader v3K.16** · [Restricted registration](docs/REGISTRATION.md) supports verified @lawipac.com accounts, optional starter subscriptions and automatic initial refresh. Closing the audio bar clears the local queue even if saving fails.
+## Phase 3K completed · Reader v3K.16
 
-**Web Reader 3K.13** · [Restricted registration review](docs/REGISTRATION.md) runs on loopback port 8109 with synthetic accounts and an in-memory mailbox. Production sign-in remains unchanged.
+At [news.lawipac.com](https://news.lawipac.com), choose **Create account** and verify your `@lawipac.com` email with a six-digit code. Existing users can sign in as before.
 
-**3K.15A.1** · The starter template parser preserves all 19 subscriptions across seven categories in offline validation. Four reviewed public feed selectors are accepted only in starter templates.
+### Phase 3K achievements and checklist
 
-## Phase 3I completed · Reader v3H.26 in production
+- [x] Restrict registration to the exact email domain and let administrators close or reopen signup.
+- [x] Create a standard Miniflux account after verification and sign the new user in automatically.
+- [x] Offer seven categories and 19 starter subscriptions without copying another reader’s history.
+- [x] Request one initial refresh and display arriving articles automatically.
+- [x] Keep the audio bar closed after clearing the queue, with a separate retry if saving fails.
+- [x] Verify the [live registration workflow](docs/REGISTRATION.md) and [production deployment](deploy/VERIFICATION.md#phase-3k-production-verification).
+
+The [offline registration review](docs/REGISTRATION.md#local-commands) uses synthetic accounts and a mock inbox.
+
+## Phase 3I completed · Initial production deployment of Reader v3H.26
 
 [Open the Reader](https://news.lawipac.com) and sign in with your Miniflux account. Use [private Miniflux administration](https://news-miniflux.lawipac.com) from an authorized network. The public hostname serves the Reader API only.
 
