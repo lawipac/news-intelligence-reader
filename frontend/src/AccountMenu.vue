@@ -10,6 +10,7 @@ import {
 } from "@lucide/vue";
 import {
   management,
+  registrationReview,
   deployed,
   profile,
   navigate,
@@ -64,7 +65,7 @@ async function exit(all = false) {
     aria-haspopup="dialog"
     @click="open()"
   >
-    <UserRound /><span>{{ profile.username }}</span>
+    <UserRound /><span :title="profile.username">{{ registrationReview ? profile.username.split("@")[0] : profile.username }}</span>
   </button>
   <dialog ref="panel" class="account" :aria-label="view" @keydown.stop>
     <div class="flex items-center gap-2">

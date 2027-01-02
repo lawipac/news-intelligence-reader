@@ -2,9 +2,14 @@ import { createApp } from "vue";
 import App from "./App.vue";
 import "./style.css";
 if (
-  ["playback", "reviewlive", "management", "multi", "accounts"].includes(
-    import.meta.env.MODE,
-  )
+  [
+    "registration",
+    "playback",
+    "reviewlive",
+    "management",
+    "multi",
+    "accounts",
+  ].includes(import.meta.env.MODE)
 ) {
   void import("./MultiGate.vue").then((m) =>
     createApp(m.default).mount("#app"),

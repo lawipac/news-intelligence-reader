@@ -93,6 +93,7 @@ export function useListeningQueue(p: Inputs) {
     reverse = ref(false),
     recover = ref(false),
     warning = ref(""),
+    clearFailed = ref(false),
     drawer = ref(false);
   const index = computed(() =>
     rows.value.findIndex((r) => r.id === current.value),
@@ -140,12 +141,15 @@ export function useListeningQueue(p: Inputs) {
         recover.value = !q.complete;
       }
     } catch {
-      warning.value = "Saved queue unavailable";
+      if (!disposed && !changed) warning.value = "Saved queue unavailable";
     }
   }
   void restore();
+  let latestSave = 0;
   function persist(cursor = current.value) {
     changed = true;
+    const save = ++latestSave;
+    clearFailed.value = false;
     const data = {
       rows: rows.value.map(({ id, state }) => ({ id, state })),
       ...(p.mandarin
@@ -170,7 +174,9 @@ export function useListeningQueue(p: Inputs) {
         if (!disposed) await p.api("listening/session", data, "PUT");
       })
       .catch(() => {
-        warning.value = "Could not save listening position.";
+        if (disposed || save !== latestSave) return;
+        if (!data.rows.length && !rows.value.length) clearFailed.value = true;
+        else if (rows.value.length) warning.value = "Could not save listening position.";
       });
   }
   async function resolve(row: Track) {
@@ -243,6 +249,7 @@ export function useListeningQueue(p: Inputs) {
     reverse,
     recover,
     warning,
+    clearFailed,
     drawer,
     persist,
     resolve,

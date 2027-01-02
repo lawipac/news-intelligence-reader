@@ -118,13 +118,22 @@ def create(
     management=False,
     scale=False,
     playback_review=False,
+    registration_review=False,
+    registration_test=False,
+    registration_worker=None,
     public=None,
     assets=None,
 ):
     live = registry is not None
+    if registration_review and (
+        live or not management or public or playback_review or scale
+    ):
+        raise ValueError("Registration review requires dedicated mock accounts")
     if playback_review and (live or not management):
         raise ValueError("Playback review requires the synthetic management fixture")
     site = live and getattr(registry, "site", False)
+    if registration_worker and not (site and public and public.startswith("https://")):
+        raise ValueError("Registration requires a secure site")
     staged = live and getattr(registry, "staged", False)
     if management and live and not staged:
         raise ValueError("Mock only")
@@ -151,7 +160,7 @@ def create(
         cookie = "review3h"
         dist = DIST.parent / "dist3h"
         root.mkdir(parents=True, exist_ok=True)
-        marker = root / ".synthetic-3h"
+        marker = root / (".synthetic-3k" if registration_review else ".synthetic-3h")
         if not marker.exists() and any(root.iterdir()):
             raise RuntimeError("Dedicated review storage required")
         marker.touch()
@@ -159,7 +168,15 @@ def create(
             host = "127.0.0.1:8096"
             cookie = "review3h22"
             dist = DIST.parent / "dist322"
-        fixture = ManagementFixture(root, scale)
+        if registration_review:
+            from registration_fixture import SignupFixture
+
+            host = "127.0.0.1:18109" if registration_test else "127.0.0.1:8109"
+            cookie = "review3k"
+            dist = DIST.parent / ("dist3k-test" if registration_test else "dist3k")
+            fixture = SignupFixture(root)
+        else:
+            fixture = ManagementFixture(root, scale)
         registry = ReviewAccounts(root, fixture, clock, scale)
         allow = registry.allow
     elif live:
@@ -196,12 +213,30 @@ def create(
 
     @asynccontextmanager
     async def lifecycle(app):
+        async def expire_registration():
+            while True:
+                await asyncio.sleep(60)
+                if registration_worker:
+                    if not registration_worker.pending:
+                        await registration_worker.run(registration_worker.service.clean)
+                else:
+                    app.state.registration.clean()
+
         for row in db.execute("SELECT * FROM accounts WHERE ciphertext IS NOT NULL"):
             if allow is None or row["uid"] in allow:
                 workspace(row)
+        cleanup = (
+            asyncio.create_task(expire_registration())
+            if registration_review or registration_worker else None
+        )
         try:
             yield
         finally:
+            if cleanup:
+                cleanup.cancel()
+                await asyncio.gather(cleanup, return_exceptions=True)
+            if registration_worker:
+                await asyncio.to_thread(registration_worker.close)
             for w in spaces.values():
                 await w.close()
             registry.close()
@@ -282,13 +317,15 @@ def create(
         if (
             management
             and req.method == "POST"
-            and req.url.path.startswith("/api/manage/")
+            and req.url.path.startswith(("/api/manage/", "/api/registration/"))
         ):
             size = req.headers.get("content-length", "")
             if not size.isdecimal() or len(size) > 8 or int(size) > 1048576:
                 return JSONResponse(
                     {"detail": "Management request too large or missing size."}, 413
                 )
+            if req.url.path.startswith("/api/registration/") and int(size) > 4096:
+                return JSONResponse({"detail": "Registration request too large."}, 413)
         if req.url.path in {
             "/api/auth/login",
             "/api/admin/users",
@@ -330,9 +367,11 @@ def create(
 
     @app.get("/api/health")
     async def health():
+        if registration_review:
+            return {"synthetic": True, "version": "3K.16"}
         return {
             "synthetic": not live,
-            "version": "3H.26" if site else "3H.22" if management else "3G.17",
+            "version": "3K.16" if site else "3H.22" if management else "3G.17",
         }
 
     @app.get("/api/deployment/idle")
@@ -344,7 +383,8 @@ def create(
             or request.client.host != "127.0.0.1"
         ):
             raise HTTPException(404)
-        return {"idle": not active and not maintenance.busy(spaces, lane, clock())}
+        return {"idle": not active and not (registration_worker and registration_worker.pending)
+                and not maintenance.busy(spaces, lane, clock())}
 
     @app.get("/api/ready")
     async def ready():
@@ -372,6 +412,11 @@ def create(
 
     @app.post("/api/auth/login")
     async def login(data: Login, request: Request, response: Response):
+        if (
+            registration_review
+            and data.username.strip().lower() == "reader-provisioner"
+        ):
+            raise HTTPException(401, "Sign in required")
         now = clock()
         while attempts and attempts[0][0] <= now - 60:
             attempts.popleft()
@@ -443,6 +488,14 @@ def create(
             context.reset(token)
 
     api = APIRouter(prefix="/api", dependencies=[Depends(require)])
+    if registration_review:
+        from registration_review import mount
+
+        mount(app, api, root, registry, fixture, cookie)
+    elif registration_worker:
+        from .site_registration import mount
+
+        mount(app, api, registration_worker, registry, cookie)
 
     @api.get("/services")
     async def services(request: Request):
@@ -463,7 +516,13 @@ def create(
 
     @api.get("/auth/session")
     async def session(request: Request):
-        return profile(request.state.user)
+        result = profile(request.state.user)
+        if registration_review or registration_worker:
+            service = registration_worker.service if registration_worker else app.state.registration
+            welcome = service.welcome(request.state.session_hash)
+            if welcome:
+                result["starterRefresh"] = welcome
+        return result
 
     @api.post("/auth/logout")
     async def logout(request: Request, response: Response, all_devices: bool = False):

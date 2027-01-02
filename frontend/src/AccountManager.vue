@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, computed } from "vue";
+import { defineAsyncComponent, onMounted, ref, computed } from "vue";
 import {
   deployed,
   accountApi,
@@ -9,6 +9,13 @@ import {
   managementVersion,
 } from "./account";
 import "./management.css";
+const RegistrationAdmin = import.meta.env.MODE === "registration"
+  ? defineAsyncComponent(() => import("./RegistrationAdmin.vue"))
+  : null;
+import { registrationReview } from "./account";
+const TrialControl = import.meta.env.MODE === "accounts"
+  ? defineAsyncComponent(() => import("./TrialControl.vue"))
+  : null;
 type User = {
   id: number;
   username: string;
@@ -155,6 +162,8 @@ onMounted(() => run());
       <h1>Administration</h1>
       <a href="/" @click="navigate($event, '/')">Back to Reader</a>
     </div>
+    <RegistrationAdmin v-if="admin && registrationReview && !action" />
+    <TrialControl v-if="admin && TrialControl && !action" />
     <details v-if="admin && deployed && !action">
       <summary>Reader build and AI services</summary>
       <button type="button" :disabled="checking" @click="inspectServices">

@@ -1,5 +1,11 @@
 # News Intelligence Reader
 
+**Web Reader v3K.16** · [Restricted registration](docs/REGISTRATION.md) supports verified @lawipac.com accounts, optional starter subscriptions and automatic initial refresh. Closing the audio bar clears the local queue even if saving fails.
+
+**Web Reader 3K.13** · [Restricted registration review](docs/REGISTRATION.md) runs on loopback port 8109 with synthetic accounts and an in-memory mailbox. Production sign-in remains unchanged.
+
+**3K.15A.1** · The starter template parser preserves all 19 subscriptions across seven categories in offline validation. Four reviewed public feed selectors are accepted only in starter templates.
+
 ## Phase 3I completed · Reader v3H.26 in production
 
 [Open the Reader](https://news.lawipac.com) and sign in with your Miniflux account. Use [private Miniflux administration](https://news-miniflux.lawipac.com) from an authorized network. The public hostname serves the Reader API only.

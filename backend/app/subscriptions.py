@@ -79,7 +79,7 @@ class Import(BaseModel, extra="forbid"):
     confirm: str | None = Field(None, max_length=64)
 
 
-def parse_opml(xml):
+def parse_opml(xml, *, validate_url=public_url):
     require(
         len(xml.encode()) <= 524288 and "<!" not in xml,
         "Use OPML under 512 KiB without DTDs or entities.",
@@ -96,7 +96,7 @@ def parse_opml(xml):
         for child in node.findall("outline"):
             label = child.get("text") or child.get("title") or ""
             if "xmlUrl" in child.attrib:
-                yield category, label, public_url(child.get("xmlUrl"))
+                yield category, label, validate_url(child.get("xmlUrl"))
             else:
                 yield from walk(child, title(label), depth + 1)
 

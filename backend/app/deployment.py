@@ -113,8 +113,34 @@ def create():
             "SELECT * FROM accounts WHERE ciphertext IS NOT NULL"
         ):
             registry.secret(row)
+        registration = None
+        if os.getenv("READER_REGISTRATION_ENABLED") == "true":
+            import logging
+            import sqlite3
+
+            from fastapi import HTTPException
+
+            from .site_registration import configured
+
+            try:
+                registration = configured(registry, data / "multi", keys)
+            except (
+                KeyError,
+                ValueError,
+                OSError,
+                RuntimeError,
+                sqlite3.Error,
+                HTTPException,
+            ):
+                logging.getLogger(__name__).error(
+                    "Registration configuration unavailable. Registration remains closed."
+                )
         return multi.create(
-            data / "multi", registry=registry, public=public, assets=dist
+            data / "multi",
+            registry=registry,
+            public=public,
+            assets=dist,
+            registration_worker=registration,
         )
     except Exception:
         registry.close()

@@ -1,17 +1,22 @@
 import { shallowRef } from "vue";
-export const managementVersion =
-  import.meta.env.MODE === "accounts"
-    ? "v3H.26" +
-      (import.meta.env.READER_REVISION
-        ? ` · ${import.meta.env.READER_REVISION}`
-        : "")
-    : "v3H.22";
+export const registrationReview = import.meta.env.MODE === "registration";
+export const managementVersion = registrationReview ? "v3K.16"
+    : import.meta.env.MODE === "accounts"
+      ? "v3K.16" +
+        (import.meta.env.READER_REVISION
+          ? ` · ${import.meta.env.READER_REVISION}`
+          : "")
+      : "v3H.22";
 export const staged = import.meta.env.MODE === "reviewlive";
 export const deployed = staged || import.meta.env.MODE === "accounts";
 export const playbackReview = import.meta.env.MODE === "playback";
 export const management =
-  deployed || playbackReview || import.meta.env.MODE === "management";
-export const multi = management || deployed || import.meta.env.MODE === "multi";
+  registrationReview ||
+  deployed ||
+  playbackReview ||
+  import.meta.env.MODE === "management";
+export const multi =
+  management || deployed || import.meta.env.MODE === "multi";
 export type Profile = {
   username: string;
   admin: boolean;
@@ -59,7 +64,9 @@ export async function accountApi<T>(
       ...deviceHeaders(),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(
+      path.startsWith("registration/") ? 120000 : 10000,
+    ),
   });
   if (r.status === 401 && profile.value) location.reload();
   const data = await r.json();

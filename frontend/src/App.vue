@@ -228,6 +228,29 @@ const {
   find: (id: number) => entries.value.find((item) => item.id === id),
 }));
 const blocked = computed(() => busy.value || !!pending.value);
+type StarterRefresh = "requested" | "unconfirmed";
+const welcome = ref<StarterRefresh | "waiting">();
+let arrivalTimer: number | undefined;
+function stopWelcome() {
+  clearInterval(arrivalTimer);
+  welcome.value = undefined;
+}
+function startWelcome(state: StarterRefresh) {
+  stopWelcome();
+  welcome.value = state;
+  const until = Date.now() + 60000;
+  arrivalTimer = window.setInterval(() => {
+    if (Date.now() >= until) {
+      clearInterval(arrivalTimer);
+      welcome.value = "waiting";
+    } else if (
+      !document.hidden && location.pathname === "/" && !blocked.value &&
+      !error.value && !showingFailures.value && !document.querySelector("dialog[open]")
+    ) {
+      void load();
+    }
+  }, 5000);
+}
 // Rows removed from the screen still occupy source offsets in All/Starred.
 let retiredMatches = 0;
 const offset = computed(
@@ -277,6 +300,7 @@ watchEffect(() => {
 let generation = 0;
 let retry: () => void;
 function clear() {
+  stopWelcome();
   search.value = "";
   showingFailures.value = false;
   failureCount.value = 0;
@@ -369,6 +393,7 @@ async function auth(action: string) {
         target?: number | null;
         source: string;
         remaining?: number;
+        starterRefresh?: StarterRefresh;
       }
     >(
       "auth/" + action,
@@ -390,6 +415,7 @@ async function auth(action: string) {
     targetId.value = session.target ?? undefined;
     editable.value = !preview.value && session.editable;
     signed.value = true;
+    if (session.starterRefresh) startWelcome(session.starterRefresh);
     await load();
   } catch (e) {
     error.value =
@@ -513,6 +539,8 @@ async function reveal(id: number, current: () => boolean, ahead = false) {
 }
 async function load(append = false, force = false) {
   if (pending.value) return;
+  if (welcome.value && (category.value || feed.value || search.value || view.value.id !== "unread"))
+    stopWelcome();
   cancelCounts();
   const current = ++generation;
   const nextScope = search.value
@@ -552,7 +580,7 @@ async function load(append = false, force = false) {
       ),
     );
   if (search.value) query.set("search", search.value);
-  const counterQuery = new URLSearchParams({ refresh: String(force) });
+  const counterQuery = new URLSearchParams({ refresh: String(force || !!welcome.value) });
   if (category.value) {
     query.set("category", String(category.value.id));
     if (feed.value) query.set("feed", String(feed.value.id));
@@ -613,6 +641,7 @@ async function load(append = false, force = false) {
     categories.value = cats;
     counts.value = latest;
     entries.value = next;
+    if (next.length && welcome.value) stopWelcome();
     if (!append) {
       lost.value = !!position && !next.some((item) => item.id === position.id);
       selected.value = lost.value ? undefined : position?.id;
@@ -909,6 +938,7 @@ onMounted(() => {
   window.addEventListener("online", recover);
 });
 onUnmounted(() => {
+  stopWelcome();
   clearTimeout(expiry);
   reset();
   document.removeEventListener("keydown", key);
@@ -1446,6 +1476,18 @@ onUnmounted(() => {
       <div v-if="error" role="alert">
         {{ error }} <button :disabled="blocked" @click="retry()">Retry</button>
       </div>
+      <section v-else-if="welcome && !entries.length" class="py-10" role="status">
+        <h2 class="text-xl font-semibold">Welcome to News Intelligence Reader</h2>
+        <p v-if="welcome === 'waiting'">
+          Your feeds are saved. No articles have arrived yet. Refresh this view later to check again.
+        </p>
+        <p v-else-if="welcome === 'unconfirmed'">
+          Your feeds are saved. We couldn't confirm the first refresh. We’ll check for new articles for one minute.
+        </p>
+        <p v-else>
+          Your feeds are ready. We’ve requested your first articles and will check for them for one minute.
+        </p>
+      </section>
       <p v-else-if="!busy && !entries.length" class="py-10">
         No articles in this view.
       </p>

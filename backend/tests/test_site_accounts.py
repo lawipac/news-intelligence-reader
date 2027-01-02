@@ -124,7 +124,7 @@ async def test_site_accounts(tmp_path, monkeypatch, container):
             assert (await a.get("/api/services")).status_code == 401
         assert (await a.get("/api/health")).json() == {
             "synthetic": False,
-            "version": "3H.26",
+            "version": "3K.16",
         }
         before = len(calls)
         for name in (

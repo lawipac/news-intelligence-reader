@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { ref, onMounted, nextTick } from "vue";
+import { defineAsyncComponent, ref, onMounted, nextTick } from "vue";
 import { Newspaper, Eye, EyeOff, ShieldCheck } from "@lucide/vue";
 import App from "./App.vue";
 import People from "./AccountManager.vue";
 import { managementVersion, management } from "./account";
 import AdminReview from "./AdminReview.vue";
+const Signup = import.meta.env.MODE === "registration" || import.meta.env.MODE === "accounts"
+  ? defineAsyncComponent(() => import("./RegistrationForm.vue"))
+  : null;
+const registering = ref(false);
+const open = ref(false);
 const directory = ref(location.pathname === "/admin");
 const readerMounted = ref(!directory.value);
 let readerScroll = 0;
@@ -36,6 +41,9 @@ const name = ref(""),
   busy = ref(true),
   error = ref("");
 onMounted(async () => {
+  if (Signup) {
+    accountApi<{enabled:boolean}>("registration").then(p => open.value = p.enabled).catch(() => open.value = false);
+  }
   try {
     profile.value = await accountApi<Profile>("auth/session");
   } catch (e) {
@@ -97,7 +105,8 @@ async function login() {
       <App /></div
   ></template>
   <main v-else class="portal">
-    <form class="login grid gap-4" @submit.prevent="login">
+    <Signup v-if="Signup && registering" @back="registering=false"/>
+    <form v-else class="login grid gap-4" @submit.prevent="login">
       <div class="flex items-center gap-3">
         <Newspaper class="brand" /><strong>News Intelligence Reader</strong>
       </div>
@@ -148,6 +157,7 @@ async function login() {
         }}
       </p>
       <button class="primary justify-center" :disabled="busy">Sign in</button>
+      <button v-if="Signup && open" type="button" :disabled="busy" @click="registering=true; password=''">Create account</button>
       <aside v-if="!deployed">
         <ShieldCheck />
         <div>

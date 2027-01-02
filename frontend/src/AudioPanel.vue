@@ -755,6 +755,11 @@ defineExpose({
         </button>
       </div>
     </aside>
+    <div v-if="q.clearFailed && !shown" class="queue-clear-error" role="status">
+      Queue cleared here. The saved queue may return after reload.
+      <button @click="q.persist()">Retry saving</button>
+      <button aria-label="Dismiss queue save warning" @click="q.clearFailed = false"><X /></button>
+    </div>
     <section
       v-if="shown"
       class="listen-bar"
@@ -1026,6 +1031,19 @@ body:has(.listen-bar) article {
   font-size: 13px;
   color: #a4cff9;
   flex-wrap: wrap;
+}
+.queue-clear-error {
+  position: fixed;
+  inset: auto 1rem 1rem;
+  margin: auto;
+  width: fit-content;
+  max-width: calc(100% - 2rem);
+  background: #1c2632;
+  color: #fff;
+  border: 1px solid #52657a;
+  border-radius: 0.75rem;
+  padding: 0.5rem 1rem;
+  z-index: 50;
 }
 .voice-info .close-player {
   display: grid;
